@@ -571,6 +571,7 @@
                     <div id="battleRoomQr" class="mx-auto my-2 w-fit rounded-lg bg-white p-4" role="img" aria-label="對戰房間 QR Code"></div>
                     <p id="battleRoomQrHint" class="text-xs font-bold text-slate-600"></p>
                 </div>
+                <button id="btnBattleReconnect" onclick="retryBattleReconnect()" class="hidden game-btn mx-auto bg-sky-500 hover:bg-sky-600 text-white border-sky-700 px-4 py-2 rounded-xl text-xs font-black">重新連線</button>
                 <div id="waitingPlayersGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"></div>
                 <p id="waitingGuestHint" class="text-center text-xs font-bold text-slate-500">
                     等待房主按下「開始搶魚」，請先準備好你的心算速度！
@@ -3005,11 +3006,38 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             if (!session) return;
             clearTimeout(session.timer);
             clearTimeout(session.roundTimer);
+            clearTimeout(session.reconnectTimer);
             session.peer?.destroy();
+        }
+
+        function scheduleBattleReconnect(session, message) {
+            if (battleSession !== session || session.host || session.reconnectTimer) return;
+            session.connection = null;
+            session.reconnectAttempts = (session.reconnectAttempts || 0) + 1;
+            document.getElementById('waitingGuestHint').textContent = message + ' 正在重新連線…';
+            document.getElementById('btnBattleReconnect').classList.remove('hidden');
+            if (session.reconnectAttempts > 12) return;
+            session.reconnectTimer = setTimeout(() => {
+                session.reconnectTimer = null;
+                if (battleSession === session) connectToBattleHost(session);
+            }, Math.min(session.reconnectAttempts * 1000, 5000));
+        }
+
+        function retryBattleReconnect() {
+            const session = battleSession;
+            if (!session || session.host) return;
+            clearTimeout(session.reconnectTimer);
+            session.reconnectTimer = null;
+            session.reconnectAttempts = 0;
+            connectToBattleHost(session);
         }
 
         function failBattleSession(session, message) {
             if (battleSession !== session) return;
+            if (!session.host && session.peer && !session.peer.destroyed) {
+                scheduleBattleReconnect(session, message);
+                return;
+            }
             openBattleLobby();
             document.getElementById('battleLobbyMsg').textContent = message;
         }
@@ -3083,17 +3111,20 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         function acceptBattleGuest(session, connection) {
             const uid = connection.peer;
             connection.on('open', () => {
-                if (battleSession !== session || session.room?.status !== 'waiting' ||
+                if (battleSession !== session || !['waiting', 'playing'].includes(session.room?.status) ||
                     session.guests.has(uid) || session.guests.size >= 39) {
-                    connection.send({ type: 'rejected', message: '房間人數已滿或對戰已開始。' });
+                    connection.send({ type: 'rejected', message: '房間人數已滿或已結束。' });
                     return;
                 }
                 session.guests.set(uid, connection);
-                const name = `釣手#${uid.slice(-4).toUpperCase()}`;
+                const returningPlayer = session.room.players?.[uid];
+                const name = returningPlayer?.name || `釣手#${uid.slice(-4).toUpperCase()}`;
+                const player = returningPlayer || { uid, name, score: 0, catches: 0, lastCatchAt: 0, joinedAt: Date.now() };
+                connection.send({ type: 'state', room: session.room });
                 publishBattleState({
                     players: {
                         ...session.room.players,
-                        [uid]: { uid, name, score: 0, catches: 0, lastCatchAt: 0, joinedAt: Date.now() }
+                        [uid]: player
                     },
                     lastEvent: `🎣 ${name} 加入了魚池！`
                 });
@@ -3108,10 +3139,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
                 if (battleSession !== session || session.guests.get(uid) !== connection) return;
                 session.guests.delete(uid);
                 if (session.room.status === 'finished') return;
-                const players = { ...session.room.players };
-                const name = players[uid].name;
-                delete players[uid];
-                publishBattleState({ players, lastEvent: `${name} 已離開房間。` });
+                const name = session.room.players[uid]?.name || '玩家';
+                publishBattleState({ lastEvent: `${name} 連線中斷，保留分數等待重連。` });
             }
             connection.on('close', removeGuest);
             connection.on('error', removeGuest);
@@ -3129,16 +3158,20 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
                 if (message?.type === 'rejected') return failBattleSession(session, message.message);
                 if (message?.type !== 'state' || message.room?.code !== session.code) return;
                 clearTimeout(session.timer);
+                clearTimeout(session.reconnectTimer);
+                session.reconnectTimer = null;
+                session.reconnectAttempts = 0;
+                document.getElementById('btnBattleReconnect').classList.add('hidden');
                 receiveBattleState(message.room);
             });
-            const disconnected = () => failBattleSession(session, '與房主的連線已中斷，請重新加入房間。');
+            const disconnected = () => scheduleBattleReconnect(session, '與房主的連線已中斷。');
             connection.on('close', disconnected);
             connection.on('error', disconnected);
         }
 
         async function openBattleSession(code, host, attempts = 0) {
             if (battleSession) return;
-            const session = { code, host, guests: new Map() };
+            const session = { code, host, guests: new Map(), reconnectAttempts: 0 };
             battleSession = session;
             battle.roomCode = code;
             const status = document.getElementById('battleLobbyMsg');
@@ -3171,7 +3204,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
                 peer.on('open', id => {
                     if (battleSession !== session) return;
                     session.uid = id;
-                    if (!host) return connectToBattleHost(session);
+                    if (!host) { session.peerId = id; return connectToBattleHost(session); }
                     if (session.room) return;
                     clearTimeout(session.timer);
                     publishBattleState({
@@ -3201,6 +3234,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
 
         function joinBattleRoom() {
+            if (battleSession && !battleSession.host) return retryBattleReconnect();
             if (battleSession) return;
             const code = document.getElementById('joinRoomCodeInput').value.trim().toUpperCase();
             if (!/^[A-Z0-9]{4}$/.test(code)) {
@@ -3706,6 +3740,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             openBattleLobby,
             createBattleRoom,
             joinBattleRoom,
+            retryBattleReconnect,
             copyRoomCode,
             leaveBattleRoom,
             hostStartBattleMatch,
