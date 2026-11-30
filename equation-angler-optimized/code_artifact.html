@@ -1,0 +1,3666 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>永不空軍！方程式釣魚佬</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js 用於即時合成釣魚音效（捲線聲、落水聲、天平聲、勝利號角） -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 圓潤易讀的繁體中文字體與數字字體 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        .difficulty-card { transition: all .18s ease; cursor: pointer; }
+        .difficulty-card.active { transform: translateY(-2px); box-shadow: 0 0 0 3px rgba(14,165,233,.25), 0 10px 24px rgba(15,23,42,.10); }
+        .stat-number { font-variant-numeric: tabular-nums; }
+        .wrong-chip { transition: transform .15s ease, box-shadow .15s ease; }
+        .wrong-chip:hover { transform: translateY(-2px); box-shadow: 0 5px 12px rgba(15,23,42,.12); }
+
+        /* 全域字體與防誤選設定（針對平板觸控優化） */
+        body {
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background: linear-gradient(180deg, #e0f2fe 0%, #bae6fd 50%, #e0f7fa 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        /* 遊戲專用 3D 氣泡立體按鈕 */
+        .game-btn {
+            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, filter 0.15s ease;
+            border-bottom-width: 5px;
+            position: relative;
+            touch-action: manipulation;
+        }
+        .game-btn:hover:not(:disabled) {
+            filter: brightness(1.04);
+            transform: translateY(-2px);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(3px);
+            border-bottom-width: 2px;
+        }
+        .game-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* 選中工具時的發光脈衝效果 */
+        .tool-active {
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.85), 0 10px 20px -5px rgba(0, 0, 0, 0.2);
+        }
+
+        /* 天平橫樑平滑旋轉 */
+        .scale-beam {
+            transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-origin: center center;
+        }
+        .scale-pan-group {
+            transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* 錯誤搖晃動畫（鋸子卡住 / 釣竿滿弓） */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-8px) rotate(-1deg); }
+            40% { transform: translateX(8px) rotate(1deg); }
+            60% { transform: translateX(-6px) rotate(-1deg); }
+            80% { transform: translateX(6px) rotate(1deg); }
+        }
+        .animate-shake {
+            animation: shake 0.42s ease-in-out;
+        }
+
+        /* 氣球漂浮動畫（代表減去／欠重的浮力氣球） */
+        @keyframes floatUp {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-5px); }
+        }
+        .animate-float {
+            animation: floatUp 2.2s ease-in-out infinite;
+        }
+
+        /* 魚獲登場彈跳動畫 */
+        @keyframes popIn {
+            0% { transform: scale(0.5) rotate(-8deg); opacity: 0; }
+            70% { transform: scale(1.08) rotate(3deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* 抄網按鈕呼吸特效 */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            50% { box-shadow: 0 0 0 14px rgba(16, 185, 129, 0); }
+        }
+        .animate-pulse-glow {
+            animation: pulseGlow 1.5s infinite;
+        }
+
+        /* 釣魚場景畫布自適應 */
+        #pondCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 自訂捲軸美觀 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(14, 165, 233, 0.5);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+    <!-- ==================== 頂部全域導覽列 ==================== -->
+    <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b-2 border-sky-200 shadow-sm">
+        <div class="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <!-- 左側：Logo 與稱號 -->
+            <div class="flex items-center gap-2.5 cursor-pointer" onclick="showMapScreen()">
+                <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-md text-2xl">
+                    🎣
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-xl font-black text-sky-900 leading-tight tracking-tight">
+                        永不空軍！方程式釣魚佬
+                    </h1>
+                    <div class="flex items-center gap-2 text-xs font-bold">
+                        <span id="headerRankBadge" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                            🎣 竹竿初心者
+                        </span>
+                        <span id="headerStarCount" class="text-amber-600">⭐ 0 / 15</span>
+                        <span id="headerScoreCount" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            🏆 0 分
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：功能按鈕（平板加大觸控熱區） -->
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- 連線狀態與釣手名稱設定 -->
+                <button id="btnUserSwitch" onclick="openUserModal()" class="game-btn bg-indigo-100 hover:bg-indigo-200 text-indigo-900 border-indigo-300 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5" title="設定你的線上釣手名稱">
+                    <span id="cloudStatusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                    👤 <span id="headerUserName">小釣手</span>
+                </button>
+                <button id="btnGithubLink" onclick="openGithubModal()" class="game-btn bg-slate-800 hover:bg-slate-900 text-white border-slate-950 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5" title="連結與部署至 GitHub">
+                    <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+                    <span class="hidden sm:inline">GitHub</span>
+                </button>
+                <button id="btnMapReturn" onclick="showMapScreen()" class="hidden game-btn bg-sky-100 hover:bg-sky-200 text-sky-800 border-sky-300 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1">
+                    🗺️ 水域地圖
+                </button>
+                <button onclick="openCompendium()" class="game-btn bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1">
+                    📖 圖鑑 <span id="compendiumCountBadge" class="bg-amber-500 text-white px-1.5 rounded-full text-xs">0</span>
+                </button>
+                <button id="btnSoundToggle" onclick="toggleSound()" class="game-btn bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 px-3 py-2 rounded-xl text-sm font-bold" title="開關音效">
+                    🔊
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== 主容器 ==================== -->
+    <main class="max-w-6xl mx-auto px-3 sm:px-5 py-4 sm:py-6">
+
+        <!-- ======================================================= -->
+        <!-- 畫面一：五大水域漸進闖關地圖                              -->
+        <!-- ======================================================= -->
+        <section id="mapScreen" class="space-y-6">
+            <!-- 歡迎橫幅與進度條 -->
+            <div class="bg-gradient-to-r from-sky-500 via-cyan-500 to-teal-500 rounded-3xl p-5 sm:p-6 text-white shadow-xl border-4 border-white relative overflow-hidden">
+                <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="space-y-1.5">
+                        <div class="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm px-3 py-1 rounded-full text-xs sm:text-sm font-bold">
+                            🌐 支援平板觸控＆全球釣手即時連線排行
+                        </div>
+                        <h2 class="text-2xl sm:text-3xl font-black drop-shadow">
+                            從「天平平衡」釣到「符號 x 大魚王」！
+                        </h2>
+                        <p class="text-sky-50 text-sm sm:text-base max-w-2xl">
+                            不需要背枯燥口訣！只要維持天平左右兩邊一樣重，一步步卸下鉛墜、平均分籃，就能把水底神秘大魚拉進抄網，與線上所有玩家比拚得分與速度！
+                        </p>
+                    </div>
+                    <!-- 教師/自由體驗切換開關與裝備展示 -->
+                    <div class="flex flex-col items-start md:items-end gap-2 shrink-0">
+                        <div class="flex items-center gap-2">
+                            <div class="bg-white/20 backdrop-blur-sm rounded-2xl px-3.5 py-2 text-center border border-white/30">
+                                <div class="text-[11px] text-sky-100 font-bold">目前裝備</div>
+                                <div id="mapGearName" class="text-sm sm:text-base font-black text-yellow-200">🎋 竹竿初心者</div>
+                            </div>
+                            <div class="bg-white/20 backdrop-blur-sm rounded-2xl px-3.5 py-2 text-center border border-white/30">
+                                <div class="text-[11px] text-sky-100 font-bold">我的總得分</div>
+                                <div id="mapHighScore" class="text-sm sm:text-base font-black text-emerald-200">0 分</div>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-2 text-xs sm:text-sm font-bold bg-black/15 px-3 py-1.5 rounded-full cursor-pointer hover:bg-black/25 transition">
+                            <input type="checkbox" id="freeUnlockToggle" onchange="toggleFreeUnlock(this.checked)" class="w-4 h-4 accent-amber-400 rounded">
+                            <span>自由試玩模式（解鎖全部 5 關）</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 多人連線搶魚對戰橫幅（正解魚 = 玩家數 1/3，干擾魚 = 玩家數 2 倍） -->
+            <div class="bg-gradient-to-r from-rose-500 via-orange-500 to-amber-500 rounded-3xl p-4 sm:p-5 text-white shadow-lg border-4 border-white flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="space-y-1 text-center sm:text-left">
+                    <div class="inline-flex items-center gap-1.5 bg-black/20 px-3 py-0.5 rounded-full text-xs font-black">
+                        ⚔️ 線上多人即時對戰・先搶先贏！
+                    </div>
+                    <h3 class="text-xl sm:text-2xl font-black">
+                        多人同池搶魚大對戰（1/3 正解魚爭奪戰）
+                    </h3>
+                    <p class="text-xs sm:text-sm text-amber-50 font-bold">
+                        輸入房號即可全班同池競技！系統依參賽人數 <span class="underline">N</span> 動態投放 <span class="bg-white/25 px-1.5 py-0.5 rounded">N ÷ 3 尾正解魚</span> 與 <span class="bg-white/25 px-1.5 py-0.5 rounded">2N 尾干擾魚</span>，手快眼明者獨拿高分！
+                    </p>
+                </div>
+                <button onclick="openBattleLobby()" class="game-btn bg-yellow-300 hover:bg-yellow-200 text-amber-950 border-amber-600 px-5 py-3.5 rounded-2xl text-base sm:text-lg font-black shadow-lg shrink-0 flex items-center gap-2">
+                    ⚔️ 進入多人搶魚對戰
+                </button>
+            </div>
+
+            <!-- 五大水域關卡卡片網格 -->
+            <div id="stageCardsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                <!-- 由 JS 動態生成 5 個水域關卡卡片 -->
+            </div>
+
+            <!-- 全球線上玩家即時得分與速度排行榜 -->
+            <div class="bg-white/95 backdrop-blur rounded-3xl p-4 sm:p-5 border-2 border-amber-300 shadow-md space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-2xl sm:text-3xl">🏆</span>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h3 class="font-black text-amber-900 text-base sm:text-lg">全球線上釣魚佬即時排行榜</h3>
+                                <span id="onlineSyncBadge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black">
+                                    ● 即時連線同步中
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-500 font-bold">網路上所有進來的玩家都會即時上榜！依總得分排名，同分以平均解題速度較快者優先</p>
+                        </div>
+                    </div>
+                    <button onclick="openUserModal()" class="game-btn bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-600 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black">
+                        ✏️ 修改我的釣手名稱
+                    </button>
+                </div>
+                <div id="leaderboardList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    <!-- 由 JS 動態渲染全球線上玩家紀錄 -->
+                </div>
+            </div>
+
+            <!-- 難度、單機統計與錯題練習控制台 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-7 bg-white/95 backdrop-blur rounded-3xl p-4 sm:p-5 border-2 border-indigo-200 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="font-black text-indigo-900 text-base sm:text-lg">🎚️ 挑戰難度</h3>
+                            <p class="text-xs font-bold text-slate-500">難度會影響計分、提示與多人魚群速度；可隨時切換。</p>
+                        </div>
+                        <span id="difficultyStatus" class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-black">標準</span>
+                    </div>
+                    <div id="difficultyOptions" class="grid grid-cols-3 gap-2"></div>
+                </div>
+                <div class="lg:col-span-5 bg-white/95 backdrop-blur rounded-3xl p-4 sm:p-5 border-2 border-emerald-200 shadow-sm">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="font-black text-emerald-900 text-base sm:text-lg">📊 單機即時統計</h3>
+                            <p class="text-xs font-bold text-slate-500">本機會保留進度，重新整理也不會遺失。</p>
+                        </div>
+                        <button onclick="openWrongPractice()" class="game-btn bg-rose-100 hover:bg-rose-200 text-rose-800 border-rose-300 px-3 py-2 rounded-xl text-xs font-black">🧠 錯題練習 <span id="wrongCountBadge" class="bg-rose-500 text-white px-1.5 rounded-full">0</span></button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-2 text-center">
+                        <div class="rounded-xl bg-sky-50 border border-sky-100 p-2"><div class="text-[10px] font-bold text-slate-500">已解題</div><div id="localSolvedStat" class="stat-number text-lg font-black text-sky-700">0</div></div>
+                        <div class="rounded-xl bg-amber-50 border border-amber-100 p-2"><div class="text-[10px] font-bold text-slate-500">平均秒數</div><div id="localAvgStat" class="stat-number text-lg font-black text-amber-700">—</div></div>
+                        <div class="rounded-xl bg-rose-50 border border-rose-100 p-2"><div class="text-[10px] font-bold text-slate-500">錯誤次數</div><div id="localMistakeStat" class="stat-number text-lg font-black text-rose-700">0</div></div>
+                        <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-2"><div class="text-[10px] font-bold text-slate-500">正確率</div><div id="localAccuracyStat" class="stat-number text-lg font-black text-emerald-700">—</div></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 釣魚佬小教室提示卡片 -->
+            <div class="bg-white/85 backdrop-blur rounded-3xl p-4 sm:p-5 border-2 border-sky-200 shadow-sm flex flex-col sm:flex-row items-center gap-4">
+                <div class="text-4xl sm:text-5xl shrink-0">🧑‍✈️</div>
+                <div class="text-sm text-slate-600 space-y-1">
+                    <h3 class="font-black text-sky-900 text-base">老船長的新手叮嚀：</h3>
+                    <p>
+                        每一關共有 <strong>5 尾魚</strong>：前 3 尾是暖身魚、第 4 尾是「水下盲釣挑戰」、第 5 尾是「水域魚王 Boss」！
+                        如果不小心斷線也別難過，我們有<strong>「永不空軍保底機制」</strong>，保證拉起搞笑海底寶物，換條新線再戰就行！
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- 畫面二：實際垂釣與天平方程式闖關畫面                    -->
+        <!-- ======================================================= -->
+        <section id="gameScreen" class="hidden space-y-4">
+            <!-- 頂部關卡狀態列 (HUD) -->
+            <div class="bg-white/90 backdrop-blur rounded-2xl p-3 sm:px-5 border-2 border-sky-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <span id="hudStageBadge" class="px-2.5 py-1 rounded-xl bg-sky-500 text-white text-xs sm:text-sm font-black">第一關</span>
+                    <h2 id="hudStageTitle" class="text-base sm:text-lg font-black text-slate-800">家門口小溪</h2>
+                    <div id="hudProgressDots" class="flex items-center gap-1.5 ml-1"></div>
+                </div>
+
+                <div class="flex items-center gap-2 flex-wrap">
+                    <!-- 即時解題計時與預估得分 -->
+                    <div class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm font-black text-amber-900 flex items-center gap-2">
+                        <span>⏱️ <span id="liveTimerText">0.0s</span></span>
+                        <span class="text-amber-300">|</span>
+                        <span>💎 <span id="livePointsText">180</span> 分</span>
+                    </div>
+
+                    <!-- 連勝徽章 -->
+                    <div id="comboBadge" class="hidden px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-white text-xs font-black shadow animate-bounce">
+                        🔥 狂咬連勝 x<span id="comboNum">3</span>
+                    </div>
+
+                    <!-- 釣線耐力（愛心） -->
+                    <div class="flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200 text-sm">
+                        <span class="text-xs font-bold text-slate-500 mr-0.5">釣線：</span>
+                        <div id="tensionHearts" class="flex items-center gap-0.5"></div>
+                    </div>
+
+                    <!-- 第五關專屬：X光透視蛙鏡 & 劇情重看 -->
+                    <button id="btnXrayToggle" onclick="toggleXrayMode()" class="hidden game-btn bg-indigo-500 hover:bg-indigo-600 text-white border-indigo-700 px-3 py-1.5 rounded-xl text-xs font-black">
+                        🥽 <span id="xrayLabel">X光透視蛙鏡：關</span>
+                    </button>
+                    <button id="btnReplayStory" onclick="openAwakeningModal()" class="hidden game-btn bg-purple-100 hover:bg-purple-200 text-purple-800 border-purple-300 px-2.5 py-1.5 rounded-xl text-xs font-black">
+                        📜 x 的由來
+                    </button>
+
+                    <!-- 老船長提示按鈕 -->
+                    <button onclick="showCaptainHint()" class="game-btn bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-600 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black">
+                        💡 求助船長
+                    </button>
+                </div>
+            </div>
+
+            <!-- 主要遊戲雙欄區：左側水景博魚畫布 + 右側天平與操作面板 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <!-- 左欄：動態釣魚水景與老船長對話框 -->
+                <div class="lg:col-span-5 flex flex-col gap-3">
+                    <div class="relative rounded-3xl overflow-hidden border-4 border-white shadow-lg bg-sky-200 h-56 sm:h-64">
+                        <canvas id="pondCanvas"></canvas>
+                        <!-- 浮動魚訊標籤 -->
+                        <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+                            <div class="bg-white/90 backdrop-blur px-3 py-1.5 rounded-2xl shadow border border-sky-200 flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-800">
+                                <span id="fishStatusIcon">🎣</span>
+                                <span id="fishStatusText">浮標下沉！神秘魚咬鉤囉！</span>
+                            </div>
+                            <div class="bg-slate-900/75 text-white px-2.5 py-1 rounded-xl text-xs font-black shrink-0">
+                                收線 <span id="reelPercentText" class="text-emerald-300">8%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 老船長現場指導對話框 -->
+                    <div id="captainBox" class="rounded-3xl p-4 border-2 border-amber-300 bg-white shadow-sm flex items-start gap-3 transition-colors">
+                        <div id="captainAvatar" class="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-3xl shrink-0">
+                            🧑‍✈️
+                        </div>
+                        <div class="space-y-1">
+                            <div id="captainTitle" class="text-xs font-black text-amber-700">老船長現場指導</div>
+                            <p id="captainMessage" class="text-xs sm:text-sm font-bold text-slate-700 leading-relaxed">
+                                想辦法讓天平左邊只剩下「1 隻神秘魚」，看看右邊剩下幾公斤！
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右欄：天平視覺化、方程式算式與四大操作按鈕 -->
+                <div class="lg:col-span-7 flex flex-col justify-between gap-3">
+                    <!-- 天平與算式主卡片 -->
+                    <div id="scaleCard" class="bg-white/95 backdrop-blur rounded-3xl p-4 sm:p-5 border-4 border-white shadow-lg space-y-3 relative">
+                        <!-- 水下盲釣提示橫幅 -->
+                        <div id="blindFishingBanner" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+                            <span class="text-xs font-black text-indigo-800">🌊 水下盲釣挑戰！天平已半透明，試著直接看算式操作！</span>
+                            <button onclick="peekScale()" class="game-btn bg-indigo-500 text-white border-indigo-700 px-2.5 py-1 rounded-xl text-xs font-black shrink-0">
+                                👀 偷看 3 秒
+                            </button>
+                        </div>
+
+                        <!-- 步驟軌跡標籤 -->
+                        <div id="stepHistoryTrail" class="flex flex-wrap items-center gap-1.5 text-xs font-bold min-h-[24px]"></div>
+
+                        <!-- 視覺化天平區 -->
+                        <div id="balanceVisualWrap" class="transition-opacity duration-300 pt-1">
+                            <div id="scaleBeamWrap" class="scale-beam">
+                                <div class="grid grid-cols-2 gap-3 sm:gap-5 items-end">
+                                    <!-- 左秤盤 -->
+                                    <div class="flex flex-col items-center">
+                                        <div id="leftPanItems" class="min-h-[76px] w-full bg-sky-50/90 border-2 border-dashed border-sky-300 rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5"></div>
+                                        <div class="w-4/5 h-2.5 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 rounded-full mt-1 shadow"></div>
+                                    </div>
+                                    <!-- 右秤盤 -->
+                                    <div class="flex flex-col items-center">
+                                        <div id="rightPanItems" class="min-h-[76px] w-full bg-amber-50/90 border-2 border-dashed border-amber-300 rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5"></div>
+                                        <div class="w-4/5 h-2.5 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 rounded-full mt-1 shadow"></div>
+                                    </div>
+                                </div>
+                                <!-- 天平橫樑 -->
+                                <div class="h-2.5 bg-slate-700 rounded-full mx-6 mt-1 shadow-inner"></div>
+                            </div>
+                            <!-- 天平支點底座 -->
+                            <div class="flex flex-col items-center -mt-0.5">
+                                <div class="w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-b-[18px] border-b-amber-500"></div>
+                                <div class="w-24 h-2.5 bg-slate-700 rounded-full"></div>
+                            </div>
+                        </div>
+
+                        <!-- 清晰數學算式展示牌 -->
+                        <div class="bg-slate-900 text-white rounded-2xl py-3 px-4 text-center shadow-inner border-2 border-slate-700">
+                            <div class="text-[11px] text-slate-400 font-bold mb-0.5">目前天平平衡算式</div>
+                            <div id="equationDisplay" class="text-2xl sm:text-3xl font-black tracking-wide"></div>
+                        </div>
+                    </div>
+
+                    <!-- 解題操作面板（四大釣魚工具 + 數字選擇器） -->
+                    <div id="solvingControls" class="bg-white/95 backdrop-blur rounded-3xl p-4 border-2 border-sky-200 shadow-md space-y-3">
+                        <div id="toolButtonsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                            <button id="tool-sub" onclick="selectTool('sub')" class="game-btn bg-sky-500 text-white border-sky-700 rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-center gap-0.5 shadow min-h-[76px]">
+                                <span class="text-xl sm:text-2xl">➖</span>
+                                <span class="text-xs sm:text-sm font-black">拿走鉛墜</span>
+                                <span class="text-[11px] opacity-90">兩邊同時減</span>
+                            </button>
+
+                            <button id="tool-add" onclick="selectTool('add')" class="game-btn bg-emerald-500 text-white border-emerald-700 rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-center gap-0.5 shadow min-h-[76px]">
+                                <span class="text-xl sm:text-2xl">➕</span>
+                                <span class="text-xs sm:text-sm font-black">補上鉛墜</span>
+                                <span class="text-[11px] opacity-90">兩邊同時加</span>
+                            </button>
+
+                            <button id="tool-div" onclick="selectTool('div')" class="game-btn bg-amber-500 text-white border-amber-700 rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-center gap-0.5 shadow min-h-[76px]">
+                                <span class="text-xl sm:text-2xl">🪣</span>
+                                <span class="text-xs sm:text-sm font-black">平均分籃</span>
+                                <span class="text-[11px] opacity-90">兩邊同時除</span>
+                            </button>
+
+                            <button id="tool-subFish" onclick="selectTool('subFish')" class="game-btn bg-purple-500 text-white border-purple-700 rounded-2xl p-3 sm:p-3.5 flex flex-col items-center justify-center gap-0.5 shadow min-h-[76px]">
+                                <span class="text-xl sm:text-2xl">🐟</span>
+                                <span class="text-xs sm:text-sm font-black">同步放生</span>
+                                <span class="text-[11px] opacity-90">兩邊放生魚</span>
+                            </button>
+                        </div>
+
+                        <!-- 數字選擇列 -->
+                        <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-2">
+                            <div id="numberPickerPrompt" class="text-xs sm:text-sm font-black text-slate-700 text-center">
+                                👆 請先點選上方的一個動作按鈕
+                            </div>
+                            <div id="numberChipsContainer" class="flex flex-wrap items-center justify-center gap-2 min-h-[44px]">
+                                <span class="text-xs text-slate-400 font-bold">選好動作後，這裡會出現數字選項喔！</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 解出答案後的抄網起魚面板 -->
+                    <div id="netCatchPanel" class="hidden bg-gradient-to-r from-emerald-500 to-teal-600 rounded-3xl p-5 text-white shadow-xl border-4 border-white text-center space-y-3">
+                        <div class="text-sm sm:text-base font-black">
+                            🎯 完美平衡！算出神秘魚重量是 <span id="netAnswerPreview" class="text-2xl text-yellow-200 underline mx-1">5</span> 公斤！
+                        </div>
+                        <button onclick="completeCatch()" class="game-btn animate-pulse-glow w-full bg-yellow-400 hover:bg-yellow-300 text-amber-950 border-amber-600 py-3.5 rounded-2xl text-lg sm:text-xl font-black shadow-lg">
+                            🥅 揚竿！把大魚撈進抄網！
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================= -->
+        <!-- 畫面三：多人連線「1/3 正解魚 vs 2倍干擾魚」同池搶魚對戰  -->
+        <!-- ======================================================= -->
+        <section id="battleScreen" class="hidden space-y-4">
+            <!-- 頂部對戰房間資訊列 -->
+            <div class="bg-white/95 backdrop-blur rounded-3xl p-3.5 sm:px-5 border-2 border-rose-300 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <span class="px-3 py-1 rounded-xl bg-rose-500 text-white text-xs sm:text-sm font-black">
+                        ⚔️ 對戰房號：<span id="battleRoomCodeText" class="tracking-widest text-base">----</span>
+                    </span>
+                    <button onclick="copyRoomCode()" class="game-btn bg-rose-100 hover:bg-rose-200 text-rose-900 border-rose-300 px-2.5 py-1 rounded-xl text-xs font-black">
+                        📋 複製房號
+                    </button>
+                    <span class="px-2.5 py-1 rounded-xl bg-sky-100 text-sky-900 text-xs font-black">
+                        👥 在線玩家：<span id="battlePlayerCount">1</span> 人
+                    </span>
+                    <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-black">
+                        回合：<span id="battleRoundText">1 / 10</span>
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button id="btnBattleXray" onclick="toggleBattleXray()" class="game-btn bg-indigo-500 hover:bg-indigo-600 text-white border-indigo-700 px-3 py-1.5 rounded-xl text-xs font-black">
+                        🥽 <span id="battleXrayText">切換 🐟 圖示</span>
+                    </button>
+                    <button onclick="leaveBattleRoom()" class="game-btn bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-400 px-3 py-1.5 rounded-xl text-xs font-black">
+                        🚪 離開房間
+                    </button>
+                </div>
+            </div>
+
+            <!-- 階段 A：對戰大廳（建立房間或輸入房號加入） -->
+            <div id="battleLobbyPanel" class="bg-white/95 backdrop-blur rounded-3xl p-6 sm:p-8 border-4 border-white shadow-xl max-w-2xl mx-auto text-center space-y-5">
+                <div class="inline-block px-3.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-black">
+                    🐟 動態人數魚群演算：正解魚 = 玩家數 × 1/3 ｜ 干擾魚 = 玩家數 × 2
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-black text-slate-800">準備好和大家同池搶魚了嗎？</h2>
+                <p class="text-sm font-bold text-slate-600 leading-relaxed">
+                    例如有 <strong>6 位玩家</strong>進房，水池裡就會同時游出 <strong>2 尾正解魚 (6×1/3)</strong> 和 <strong>12 尾干擾魚 (6×2)</strong>！<br>
+                    算出方程式的答案後，立刻點擊游動中的正解魚，搶走限量積分！
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    <!-- 建立新房間 -->
+                    <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="text-2xl">👑</div>
+                            <h3 class="font-black text-amber-900 text-base">我是房主（開新魚池）</h3>
+                            <p class="text-xs font-bold text-amber-700">產生一組 4 位數房號，等同學或朋友加入後按下開始！</p>
+                        </div>
+                        <button onclick="createBattleRoom()" class="game-btn w-full bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-600 py-3 rounded-xl font-black text-sm sm:text-base">
+                            ✨ 建立對戰房間
+                        </button>
+                    </div>
+
+                    <!-- 加入現有房間 -->
+                    <div class="bg-sky-50 border-2 border-sky-300 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="text-2xl">🎣</div>
+                            <h3 class="font-black text-sky-900 text-base">輸入房號加入對戰</h3>
+                            <input id="joinRoomCodeInput" type="text" maxlength="4" placeholder="輸入 4 位房號"
+                                class="w-full text-center tracking-widest uppercase px-3 py-2 rounded-xl border-2 border-sky-300 focus:border-sky-600 focus:outline-none text-lg font-black text-slate-800 bg-white"
+                                onkeydown="if(event.key==='Enter') joinBattleRoom()">
+                        </div>
+                        <button onclick="joinBattleRoom()" class="game-btn w-full bg-sky-500 hover:bg-sky-600 text-white border-sky-700 py-3 rounded-xl font-black text-sm sm:text-base">
+                            🚀 加入魚池開搶
+                        </button>
+                    </div>
+                </div>
+                <p id="battleLobbyMsg" class="text-xs font-black text-rose-500 min-h-[18px]"></p>
+            </div>
+
+            <!-- 階段 B：等候室（顯示已進房玩家列表與房主開始鈕） -->
+            <div id="battleWaitingPanel" class="hidden bg-white/95 backdrop-blur rounded-3xl p-5 sm:p-6 border-4 border-amber-300 shadow-xl max-w-3xl mx-auto space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div>
+                        <h3 class="text-xl font-black text-slate-800">🐟 魚池集結等候室</h3>
+                        <p id="waitingRatioPreview" class="text-xs sm:text-sm font-black text-emerald-700">
+                            目前 1 人集結：開局將生成 1 尾正解魚 + 2 尾干擾魚
+                        </p>
+                    </div>
+                    <button id="btnHostStartBattle" onclick="hostStartBattleMatch()" class="hidden game-btn bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-teal-800 px-5 py-3 rounded-2xl text-sm sm:text-base font-black shadow-lg">
+                        🔔 全員到齊，開始搶魚！
+                    </button>
+                </div>
+                <div id="waitingPlayersGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"></div>
+                <p id="waitingGuestHint" class="text-center text-xs font-bold text-slate-500">
+                    等待房主按下「開始搶魚」，請先準備好你的心算速度！
+                </p>
+            </div>
+
+            <!-- 階段 C：即時搶魚主戰場（題目看板 + 動態魚群水池 + 即時積分榜） -->
+            <div id="battleArenaPanel" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <!-- 左側 8 欄：方程式題目與互動捕撈魚池 -->
+                <div class="lg:col-span-8 space-y-3">
+                    <!-- 題目與比例情報看板 -->
+                    <div class="bg-slate-900 text-white rounded-3xl p-4 sm:p-5 border-4 border-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
+                        <div class="text-center sm:text-left">
+                            <div class="text-xs font-bold text-amber-300">
+                                🎯 找出符合下方方程式答案的魚（場上共有 <span id="arenaCorrectQuota" class="underline">1</span> 尾正解魚 / <span id="arenaDecoyQuota">2</span> 尾干擾魚）
+                            </div>
+                            <div id="battleEquationDisplay" class="text-2xl sm:text-4xl font-black tracking-wide mt-1">
+                                2x + 3 = 11
+                            </div>
+                        </div>
+                        <div class="bg-white/10 rounded-2xl px-4 py-2 text-center shrink-0 border border-white/20">
+                            <div class="text-[11px] text-sky-200 font-bold">剩餘正解魚</div>
+                            <div id="arenaRemainingCorrect" class="text-2xl font-black text-emerald-300">1 尾</div>
+                        </div>
+                    </div>
+
+                    <!-- 互動搶魚池畫布容器 -->
+                    <div class="relative rounded-3xl overflow-hidden border-4 border-white shadow-xl bg-gradient-to-b from-sky-300 via-cyan-500 to-blue-800 h-[340px] sm:h-[400px]">
+                        <canvas id="battlePondCanvas" class="w-full h-full block cursor-pointer"></canvas>
+                        <!-- 搶魚即時戰報飄字橫幅 -->
+                        <div id="battleFeedBanner" class="absolute top-3 left-3 right-3 bg-black/55 backdrop-blur-sm text-white px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-black text-center pointer-events-none">
+                            🐟 魚群出沒！點擊游動中的正確答案魚種！
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右側 4 欄：本場即時積分排行 -->
+                <div class="lg:col-span-4 bg-white/95 backdrop-blur rounded-3xl p-4 border-2 border-rose-200 shadow-md flex flex-col justify-between gap-3">
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                            <h3 class="font-black text-rose-900 text-base">🏆 本池即時搶魚積分</h3>
+                            <span class="text-xs font-bold text-slate-500">抓對 +150 / 抓錯 -40</span>
+                        </div>
+                        <div id="battleLiveScoresList" class="space-y-2 max-h-[320px] overflow-y-auto"></div>
+                    </div>
+                    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs font-bold text-amber-900">
+                        💡 <strong>規則提醒：</strong>全場至少比拚 <strong>10 回合</strong>，每回合魚群與答案色牌皆完全隨機！若 10 回合結束最高分同分，將自動進入<strong>「⚡ 黃金魚王驟死加賽」</strong>分出勝負！
+                    </div>
+                </div>
+            </div>
+
+            <!-- 階段 D：多人對戰結算頒獎台 -->
+            <div id="battleResultPanel" class="hidden bg-white/95 backdrop-blur rounded-3xl p-6 border-4 border-amber-400 shadow-2xl max-w-2xl mx-auto text-center space-y-4 animate-pop">
+                <div class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">
+                    🎉 多人同池搶魚大賽結算
+                </div>
+                <h3 class="text-2xl sm:text-3xl font-black text-slate-800">👑 搶魚冠亞季軍出爐！</h3>
+                <p class="text-xs sm:text-sm font-bold text-emerald-700">本場獲得的積分已自動累加到你的全球總排行榜！</p>
+                <div id="battlePodiumList" class="space-y-2 text-left"></div>
+                <div class="flex gap-3 pt-2">
+                    <button id="btnBattlePlayAgain" onclick="hostStartBattleMatch()" class="hidden game-btn flex-1 bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-700 py-3 rounded-2xl font-black text-sm sm:text-base">
+                        🔄 房主再開一局
+                    </button>
+                    <button onclick="leaveBattleRoom()" class="game-btn flex-1 bg-sky-500 hover:bg-sky-600 text-white border-sky-700 py-3 rounded-2xl font-black text-sm sm:text-base">
+                        🗺️ 返回水域地圖
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <div id="wrongPracticeModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-4 border-rose-300 space-y-4">
+            <div class="flex items-start justify-between gap-3"><div><div class="text-xs font-black text-rose-600">🧠 個人化補強</div><h3 class="text-2xl font-black text-slate-800">錯題練習本</h3><p class="text-xs font-bold text-slate-500 mt-1">針對你曾經卡住的題目重新練習，不影響關卡星等。</p></div><button onclick="closeWrongPractice()" class="text-2xl text-slate-400">×</button></div>
+            <div id="wrongPracticeList" class="max-h-[55vh] overflow-y-auto space-y-2"></div>
+            <div class="flex gap-2"><button onclick="closeWrongPractice()" class="game-btn flex-1 bg-slate-200 text-slate-800 border-slate-400 py-3 rounded-2xl font-black">先不要</button><button id="btnPracticeAll" onclick="startWrongPracticeAll()" class="game-btn flex-1 bg-rose-500 text-white border-rose-700 py-3 rounded-2xl font-black">練習全部錯題</button></div>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 1：成功起魚與秤重驗算慶祝視窗                        -->
+    <!-- ======================================================= -->
+    <div id="catchModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-emerald-400 text-center space-y-4 animate-pop">
+            <div class="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black">
+                🎉 成功起魚・秤重驗算通過！
+            </div>
+            <div id="catchFishSvg" class="w-36 h-24 mx-auto"></div>
+            <div>
+                <h3 id="catchFishName" class="text-2xl font-black text-slate-800">小溪哥</h3>
+                <p id="catchFishMeta" class="text-sm font-bold text-slate-500">體長 12 cm ・ 解出重量 5 公斤</p>
+            </div>
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs sm:text-sm font-black text-emerald-900">
+                ⚖️ 代入驗算：<span id="catchVerifyFormula">5 + 3 = 8 ✅</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="bg-sky-50 border border-sky-200 rounded-2xl p-2">
+                    <div class="text-[11px] font-bold text-slate-500">解題用時</div>
+                    <div class="text-base font-black text-sky-700"><span id="catchElapsedSec">0.0</span>s</div>
+                </div>
+                <div class="bg-amber-50 border border-amber-200 rounded-2xl p-2">
+                    <div class="text-[11px] font-bold text-slate-500">速度加成</div>
+                    <div id="catchSpeedBonus" class="text-base font-black text-amber-600">+80</div>
+                </div>
+                <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-2">
+                    <div class="text-[11px] font-bold text-slate-500">本尾得分</div>
+                    <div id="catchEarnedPts" class="text-base font-black text-emerald-700">+230</div>
+                </div>
+            </div>
+            <p id="catchStepPraise" class="text-xs font-black text-amber-700"></p>
+            <button onclick="nextQuestionOrFinish()" class="game-btn w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-teal-800 py-3 rounded-2xl text-base font-black shadow">
+                🎣 繼續拋下一竿！
+            </button>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 2：永不空軍！斷線拉起搞笑海底寶物視窗              -->
+    <!-- ======================================================= -->
+    <div id="junkModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-orange-400 text-center space-y-4 animate-pop">
+            <div class="inline-block px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-black">
+                🛡️ 永不空軍保底機制啟動！
+            </div>
+            <div id="junkEmoji" class="text-6xl py-1">🩴</div>
+            <div>
+                <h3 id="junkName" class="text-2xl font-black text-slate-800">左腳藍白拖</h3>
+                <p id="junkQuote" class="text-sm font-bold text-orange-600 mt-1">「只要有拉東西上來，今天就不算空軍！」</p>
+            </div>
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-left text-xs font-bold text-slate-700 space-y-1">
+                <div class="text-amber-800 font-black">🧑‍✈️ 老船長悄悄話：</div>
+                <div id="junkRescueTip">先按藍色拿走鉛墜喔！</div>
+            </div>
+            <button onclick="retryCurrentFish()" class="game-btn w-full bg-gradient-to-r from-orange-500 to-amber-500 text-white border-amber-700 py-3 rounded-2xl text-base font-black shadow">
+                🧵 換條新釣線，再戰這尾魚！
+            </button>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 3：水域過關與星等評價結算視窗                        -->
+    <!-- ======================================================= -->
+    <div id="stageClearModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-amber-400 text-center space-y-4 animate-pop">
+            <div class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">
+                🏆 水域制霸結算
+            </div>
+            <h3 id="clearStageName" class="text-2xl font-black text-slate-800">家門口小溪 過關！</h3>
+            <div id="clearStarsDisplay" class="text-4xl tracking-widest">★★★</div>
+            <p id="clearEvalText" class="text-sm font-bold text-slate-600"></p>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                <div>
+                    <div class="text-[11px] font-bold text-slate-400">本關失誤</div>
+                    <div id="clearMistakesStat" class="text-sm font-black text-slate-800">0 次</div>
+                </div>
+                <div>
+                    <div class="text-[11px] font-bold text-slate-400">得分與均速</div>
+                    <div id="clearScoreSpeedStat" class="text-xs sm:text-sm font-black text-emerald-700">0 分</div>
+                </div>
+                <div>
+                    <div class="text-[11px] font-bold text-slate-400">獲得稱號</div>
+                    <div id="clearBadgeStat" class="text-sm font-black text-amber-700">浮標見習生</div>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="closeStageClearAndMap()" class="game-btn flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-400 py-3 rounded-2xl text-sm font-black">
+                    🗺️ 返回地圖
+                </button>
+                <button id="btnNextStage" onclick="goToNextStage()" class="game-btn flex-1 bg-gradient-to-r from-sky-500 to-blue-600 text-white border-blue-800 py-3 rounded-2xl text-sm font-black">
+                    ➡️ 挑戰下一關
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 4：第五關「符號 x 覺醒」劇情視窗                     -->
+    <!-- ======================================================= -->
+    <div id="awakeningModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border-4 border-purple-400 space-y-4 animate-pop">
+            <div class="flex items-center gap-3">
+                <div class="w-14 h-14 rounded-2xl bg-purple-100 border-2 border-purple-300 flex items-center justify-center text-4xl shrink-0">
+                    🧑‍✈️
+                </div>
+                <div>
+                    <div class="text-xs font-black text-purple-600">⚡ 秘境深潭・重要情報</div>
+                    <h3 class="text-xl font-black text-slate-800">為什麼神秘魚改叫「x」了？</h3>
+                </div>
+            </div>
+            <div class="bg-purple-50 rounded-2xl p-4 space-y-2.5 text-sm font-bold text-slate-700 leading-relaxed border border-purple-200">
+                <p>
+                    「水底出現米級大魚王了！每次算重量都要畫一隻魚 <span class="bg-white px-1.5 py-0.5 rounded border">🐟</span> 實在太慢，魚都要游跑啦！」
+                </p>
+                <p>
+                    「釣魚協會宣布：以後神秘魚統一簡寫成酷炫記號 <span class="text-indigo-600 font-black italic text-lg bg-white px-2 py-0.5 rounded border border-indigo-200">x</span>！」
+                </p>
+                <p class="text-xs text-purple-800 bg-white/80 p-2.5 rounded-xl">
+                    💡 <strong>冷知識：</strong>因為 <span class="italic font-black">x</span> 跟乘號「×」長得太像容易搞混，所以 2 隻神秘魚直接黏在一起寫成 <span class="text-indigo-600 font-black text-base">2x</span>，又快又帥！
+                </p>
+            </div>
+            <button onclick="closeAwakeningModal()" class="game-btn w-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white border-indigo-800 py-3 rounded-2xl text-base font-black shadow">
+                🥽 了解！準備挑戰符號 x 大魚王！
+            </button>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 5：漁獲與永不空軍圖鑑視窗                            -->
+    <!-- ======================================================= -->
+    <div id="compendiumModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-3xl w-full max-h-[86vh] flex flex-col shadow-2xl border-4 border-amber-300 overflow-hidden animate-pop">
+            <div class="p-4 sm:p-5 bg-amber-50 border-b-2 border-amber-200 flex items-center justify-between">
+                <div>
+                    <h3 class="text-xl font-black text-amber-900">📖 釣魚佬榮譽圖鑑</h3>
+                    <p class="text-xs font-bold text-amber-700">
+                        已收集魚種：<span id="fishCollectedNum">0</span> / 25 尾 ・ 永不空軍寶物：<span id="junkCollectedNum">0</span> / 6 件
+                    </p>
+                </div>
+                <button onclick="closeCompendium()" class="w-9 h-9 rounded-full bg-white hover:bg-amber-100 border border-amber-300 font-black text-amber-900">
+                    ✕
+                </button>
+            </div>
+            <div class="flex gap-2 px-4 pt-3 bg-amber-50/50 border-b border-amber-100">
+                <button id="tabFish" onclick="switchCompendiumTab('fish')" class="px-4 py-2 font-black text-sm rounded-t-2xl bg-white text-amber-700 border-t-2 border-x-2 border-amber-200">
+                    🐟 神秘魚圖鑑 (25)
+                </button>
+                <button id="tabJunk" onclick="switchCompendiumTab('junk')" class="px-4 py-2 font-black text-sm rounded-t-2xl text-slate-500 hover:text-amber-700">
+                    🩴 永不空軍清道夫 (6)
+                </button>
+            </div>
+            <div id="compendiumBody" class="p-4 sm:p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                <!-- 由 JS 動態填入圖鑑卡片 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 6：線上釣手名牌設定視窗                              -->
+    <!-- ======================================================= -->
+    <div id="userModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-4 border-indigo-300 space-y-4 animate-pop">
+            <div class="flex items-center justify-between">
+                <div>
+                    <div class="text-xs font-black text-indigo-600">🌐 全球即時排行榜名牌</div>
+                    <h3 class="text-xl font-black text-slate-800">設定你的線上釣手名稱</h3>
+                </div>
+                <button onclick="closeUserModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-600">
+                    ✕
+                </button>
+            </div>
+
+            <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 text-xs font-bold text-indigo-900 space-y-1">
+                <div>你的雲端釣手識別碼：<span id="playerUidBadge" class="font-mono text-[11px] bg-white px-1.5 py-0.5 rounded border border-indigo-200 select-all">連線中...</span></div>
+                <p class="text-indigo-700">每次起魚與過關時，你的總得分、平均解題速度與星等都會自動上傳至全球排行榜！</p>
+            </div>
+
+            <div class="flex gap-2">
+                <input id="newUserNameInput" type="text" maxlength="14" placeholder="輸入你的釣魚佬稱號..."
+                    class="flex-1 px-3.5 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:outline-none text-base font-bold text-slate-800"
+                    onkeydown="if(event.key==='Enter') saveOnlinePlayerName()">
+                <button onclick="saveOnlinePlayerName()" class="game-btn bg-indigo-500 hover:bg-indigo-600 text-white border-indigo-700 px-4 py-3 rounded-2xl text-sm font-black shrink-0">
+                    儲存並同步
+                </button>
+            </div>
+            <p id="userModalFeedback" class="text-xs font-bold text-rose-500 min-h-[16px]"></p>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- 彈窗 7：GitHub 連結與部署指南視窗                         -->
+    <!-- ======================================================= -->
+    <div id="githubModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-4 border-slate-700 space-y-4 animate-pop">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center">
+                        <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+                    </div>
+                    <div>
+                        <div class="text-xs font-black text-slate-500">開源專案與網址設定</div>
+                        <h3 class="text-xl font-black text-slate-800">連結你的 GitHub 專案</h3>
+                    </div>
+                </div>
+                <button onclick="closeGithubModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-600">
+                    ✕
+                </button>
+            </div>
+
+            <div class="space-y-2">
+                <label class="block text-xs font-black text-slate-700">貼上你的 GitHub 儲存庫或 GitHub Pages 網址：</label>
+                <div class="flex gap-2">
+                    <input id="githubRepoInput" type="url" placeholder="https://github.com/你的帳號/equation-angler"
+                        class="flex-1 px-3 py-2.5 rounded-2xl border-2 border-slate-200 focus:border-slate-700 focus:outline-none text-xs sm:text-sm font-bold text-slate-800">
+                    <button onclick="saveGithubUrl()" class="game-btn bg-slate-800 hover:bg-slate-900 text-white border-slate-950 px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-black shrink-0">
+                        儲存連結
+                    </button>
+                </div>
+                <div id="githubLinkActionRow" class="hidden pt-1 flex flex-wrap items-center gap-2">
+                    <a id="githubExternalAnchor" href="https://github.com" target="_blank" rel="noopener noreferrer"
+                        class="game-btn bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-700 px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1">
+                        🚀 前往我的 GitHub 頁面
+                    </a>
+                    <button onclick="copyShareUrl()" class="game-btn bg-sky-100 hover:bg-sky-200 text-sky-900 border-sky-300 px-3.5 py-2 rounded-xl text-xs font-black">
+                        📋 複製網址分享給朋友對戰
+                    </button>
+                </div>
+                <p id="githubFeedbackMsg" class="text-xs font-bold text-emerald-600 min-h-[16px]"></p>
+            </div>
+
+            <div class="bg-slate-50 border-2 border-slate-200 rounded-2xl p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                <div class="font-black text-slate-800">📦 如何把這款遊戲放到你的 GitHub Pages？</div>
+                <ol class="list-decimal list-inside space-y-1 font-bold">
+                    <li>在你的 GitHub 建立一個公開 Repository（例如 <code class="bg-white px-1 rounded border">equation-angler</code>）。</li>
+                    <li>將本遊戲的單一 HTML 檔案命名為 <code class="bg-white px-1 rounded border">index.html</code> 並上傳。</li>
+                    <li>進入 Repository 的 <strong>Settings ➔ Pages</strong>，選擇 <code class="bg-white px-1 rounded border">main</code> 分支按 Save，即可產生給全班平板掃碼對戰的公開網址！</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- Firebase SDK 與即時雲端排行榜 + 遊戲主邏輯              -->
+    <!-- ======================================================= -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        /* =====================================================================
+           一、遊戲資料結構：五大水域關卡、25 題漸進題庫、6 種永不空軍搞笑雜物
+           ===================================================================== */
+        const GEAR_TIERS = [
+            { minStars: 0,  name: '竹竿初心者', emoji: '🎋', rodColor: '#a16207', tipColor: '#eab308' },
+            { minStars: 4,  name: '玻璃纖維竿', emoji: '🎣', rodColor: '#0284c7', tipColor: '#38bdf8' },
+            { minStars: 9,  name: '碳纖競技竿', emoji: '⚡', rodColor: '#334155', tipColor: '#f43f5e' },
+            { minStars: 13, name: '傳說黃金神竿', emoji: '👑', rodColor: '#d97706', tipColor: '#fde047' }
+        ];
+
+        const JUNK_ITEMS = [
+            { id: 'slipper', name: '左腳藍白拖', emoji: '🩴', quote: '「只要有拉東西上來，今天就不算空軍！」' },
+            { id: 'boot',    name: '神秘舊雨鞋', emoji: '🥾', quote: '「這雙雨鞋防水效果還不錯，先帶回家！」' },
+            { id: 'bottle',  name: '前輩的保溫瓶', emoji: '🧴', quote: '「搖一搖裡面還有溫開水，賺到了！」' },
+            { id: 'bell',    name: '生鏽腳踏車鈴', emoji: '🔔', quote: '「叮鈴鈴！魚沒釣到，倒是幫水底清了垃圾！」' },
+            { id: 'shell',   name: '發光大海螺', emoji: '🐚', quote: '「貼近耳朵聽，好像聽到魚在笑我……再拋一竿！」' },
+            { id: 'umbrella',name: '反折小雨傘', emoji: '☂️', quote: '「風雨無阻釣魚佬，連傘都從水底自備！」' }
+        ];
+
+        const STAGES = [
+            {
+                id: 1,
+                badge: '第一關',
+                title: '家門口小溪',
+                rankTitle: '浮標見習生',
+                concept: '單步驟加減・天平直覺',
+                desc: '認識天平左右平衡！把神秘魚旁邊多餘的鉛墜「兩邊同時拿走」，就能讀出魚重！',
+                colorTheme: 'from-sky-400 to-cyan-500',
+                skyTop: '#bae6fd', skyBottom: '#e0f2fe', waterTop: '#38bdf8', waterBottom: '#0284c7',
+                allowedTools: ['sub', 'add'],
+                useXNotation: false,
+                questions: [
+                    { id: 's1q1', fish: '小溪哥',   len: 12, color: '#60a5fa', lf: 1, lc: 3, rf: 0, rc: 8,  ans: 5,  minSteps: 1 },
+                    { id: 's1q2', fish: '馬口魚',   len: 15, color: '#34d399', lf: 1, lc: 5, rf: 0, rc: 12, ans: 7,  minSteps: 1 },
+                    { id: 's1q3', fish: '台灣石賓', len: 18, color: '#fbbf24', lf: 1, lc: 4, rf: 0, rc: 13, ans: 9,  minSteps: 1 },
+                    { id: 's1q4', fish: '亮銀鬚鱲', len: 21, color: '#818cf8', lf: 1, lc: 7, rf: 0, rc: 15, ans: 8,  minSteps: 1, blind: true },
+                    { id: 's1q5', fish: '黃金苦花王', len: 36, color: '#f59e0b', lf: 1, lc: 9, rf: 0, rc: 21, ans: 12, minSteps: 1, boss: true }
+                ]
+            },
+            {
+                id: 2,
+                badge: '第二關',
+                title: '村口野溪',
+                rankTitle: '溪流小釣手',
+                concept: '平均分籃與補回概念',
+                desc: '多隻一樣重的魚用「平均分籃」算出一隻；看到把魚拉輕的浮力氣球，記得「兩邊補上」喔！',
+                colorTheme: 'from-emerald-400 to-teal-500',
+                skyTop: '#a7f3d0', skyBottom: '#ecfdf5', waterTop: '#2dd4bf', waterBottom: '#0f766e',
+                allowedTools: ['sub', 'add', 'div'],
+                useXNotation: false,
+                questions: [
+                    { id: 's2q1', fish: '野生鯽魚',   len: 22, color: '#94a3b8', lf: 3, lc: 0,  rf: 0, rc: 18, ans: 6,  minSteps: 1 },
+                    { id: 's2q2', fish: '活力吳郭魚', len: 26, color: '#fb7185', lf: 1, lc: -4, rf: 0, rc: 9,  ans: 13, minSteps: 1 },
+                    { id: 's2q3', fish: '河口豆仔魚', len: 24, color: '#38bdf8', lf: 4, lc: 0,  rf: 0, rc: 24, ans: 6,  minSteps: 1 },
+                    { id: 's2q4', fish: '銀鱗曲腰魚', len: 33, color: '#c084fc', lf: 1, lc: -6, rf: 0, rc: 11, ans: 17, minSteps: 1, blind: true },
+                    { id: 's2q5', fish: '急流捲仔王', len: 50, color: '#ef4444', lf: 5, lc: 0,  rf: 0, rc: 35, ans: 7,  minSteps: 1, boss: true }
+                ]
+            },
+            {
+                id: 3,
+                badge: '第三關',
+                title: '鄉間大魚塘',
+                rankTitle: '池塘穩鉤手',
+                concept: '兩步驟組合・先拆再分',
+                desc: '神秘魚身邊多了零頭鉛墜或氣球！記得先清理多餘的鉛墜，再來平均分籃最輕鬆！',
+                colorTheme: 'from-amber-400 to-orange-500',
+                skyTop: '#fde68a', skyBottom: '#fef3c7', waterTop: '#38bdf8', waterBottom: '#0369a1',
+                allowedTools: ['sub', 'add', 'div'],
+                useXNotation: false,
+                questions: [
+                    { id: 's3q1', fish: '肥美福壽魚', len: 31, color: '#f97316', lf: 2, lc: 3,  rf: 0, rc: 11, ans: 4, minSteps: 2 },
+                    { id: 's3q2', fish: '金背大鯉魚', len: 40, color: '#eab308', lf: 3, lc: 2,  rf: 0, rc: 17, ans: 5, minSteps: 2 },
+                    { id: 's3q3', fish: '池塘大草魚', len: 46, color: '#22c55e', lf: 2, lc: -4, rf: 0, rc: 10, ans: 7, minSteps: 2 },
+                    { id: 's3q4', fish: '紅目大頭鰱', len: 44, color: '#ec4899', lf: 4, lc: 5,  rf: 0, rc: 25, ans: 5, minSteps: 2, blind: true },
+                    { id: 's3q5', fish: '池塘巨無霸鰱王', len: 76, color: '#f43f5e', lf: 3, lc: -5, rf: 0, rc: 19, ans: 8, minSteps: 2, boss: true }
+                ]
+            },
+            {
+                id: 4,
+                badge: '第四關',
+                title: '深山水庫',
+                rankTitle: '水庫博魚王',
+                concept: '兩邊都有魚・等量抵銷',
+                desc: '哇！天平左右兩邊都有神秘魚！發動「同步放生」讓兩邊同時跳走一樣多隻魚吧！',
+                colorTheme: 'from-blue-500 to-indigo-600',
+                skyTop: '#93c5fd', skyBottom: '#dbeafe', waterTop: '#2563eb', waterBottom: '#1e3a8a',
+                allowedTools: ['sub', 'add', 'div', 'subFish'],
+                useXNotation: false,
+                questions: [
+                    { id: 's4q1', fish: '水庫大頭呆', len: 45, color: '#6366f1', lf: 3, lc: 2, rf: 1, rc: 10, ans: 4, minSteps: 3 },
+                    { id: 's4q2', fish: '水庫總統魚', len: 54, color: '#06b6d4', lf: 4, lc: 3, rf: 2, rc: 13, ans: 5, minSteps: 3 },
+                    { id: 's4q3', fish: '深水筍殼魚', len: 48, color: '#a855f7', lf: 5, lc: 1, rf: 2, rc: 16, ans: 5, minSteps: 3 },
+                    { id: 's4q4', fish: '幽靈大土虱', len: 68, color: '#475569', lf: 4, lc: 4, rf: 1, rc: 22, ans: 6, minSteps: 3, blind: true },
+                    { id: 's4q5', fish: '水庫米級烏鰡王', len: 108, color: '#1d4ed8', lf: 5, lc: 6, rf: 2, rc: 24, ans: 6, minSteps: 3, boss: true }
+                ]
+            },
+            {
+                id: 5,
+                badge: '第五關',
+                title: '秘境深潭',
+                rankTitle: '方程式釣聖',
+                concept: '正式符號 x 與便當盒括號',
+                desc: '正式用酷炫符號「x」代表神秘魚！還有限定「X光透視蛙鏡」隨時幫你把 x 照回魚的模樣！',
+                colorTheme: 'from-purple-600 to-fuchsia-600',
+                skyTop: '#c084fc', skyBottom: '#e9d5ff', waterTop: '#4f46e5', waterBottom: '#1e1b4b',
+                allowedTools: ['sub', 'add', 'div', 'subFish'],
+                useXNotation: true,
+                questions: [
+                    { id: 's5q1', fish: '藍寶石神魚', len: 58, color: '#3b82f6', lf: 2, lc: 5,  rf: 0, rc: 15, ans: 5, minSteps: 2 },
+                    { id: 's5q2', fish: '霓虹神仙鯉', len: 64, color: '#ec4899', lf: 3, lc: -4, rf: 0, rc: 14, ans: 6, minSteps: 2 },
+                    { id: 's5q3', fish: '深潭閃電鰻', len: 88, color: '#eab308', lf: 4, lc: 2,  rf: 1, rc: 17, ans: 5, minSteps: 3 },
+                    { id: 's5q4', fish: '秘境黃金龍魚', len: 96, color: '#f59e0b', boxCount: 2, boxInside: 3, lf: 0, lc: 0, rf: 0, rc: 14, ans: 4, minSteps: 2, blind: true },
+                    { id: 's5q5', fish: '傳說七彩米級魚王', len: 150, color: '#a855f7', boxCount: 3, boxInside: 4, lf: 0, lc: 0, rf: 0, rc: 27, ans: 5, minSteps: 2, boss: true }
+                ]
+            }
+        ];
+
+        const DIFFICULTIES = {
+            easy: { label: '輕鬆', icon: '🌱', desc: '提示完整・失誤較寬容', scoreMul: 0.85, mistakeLimit: 4, battleSpeed: 0.85 },
+            normal: { label: '標準', icon: '🎣', desc: '原始平衡體驗', scoreMul: 1, mistakeLimit: 3, battleSpeed: 1 },
+            hard: { label: '極限', icon: '🔥', desc: '提示減少・高分高風險', scoreMul: 1.3, mistakeLimit: 2, battleSpeed: 1.35 }
+        };
+
+        /* =====================================================================
+           二、雲端多人即時排行榜與玩家進度狀態（Firebase Firestore）
+           ===================================================================== */
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'equation-angler-default';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let currentUserId = '';
+        let globalPlayersList = [];
+
+        function createFreshUserProfile(name) {
+            return {
+                name: name,
+                unlockedStage: 1,
+                freeUnlock: false,
+                stageStars: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+                caughtFish: [],
+                caughtJunk: [],
+                seenStage5Story: false,
+                totalScore: 0,
+                solvedCount: 0,
+                totalSolveTimeSec: 0,
+                fastestQuestionSec: null,
+                stageRecords: {},
+                githubUrl: '',
+                difficulty: 'normal',
+                wrongAnswers: [],
+                totalMistakes: 0
+            };
+        }
+
+        let saveData = createFreshUserProfile('熱血小釣手');
+
+        // 當前對局狀態
+        let game = {
+            stageIdx: 0,
+            qIdx: 0,
+            eq: { lf: 1, lc: 0, rf: 0, rc: 0, boxCount: 0, boxInside: 0 },
+            origQ: null,
+            selectedTool: null,
+            stepsTaken: 0,
+            historyTags: [],
+            questionMistakes: 0,
+            stageMistakes: 0,
+            stageScore: 0,
+            stageTimeSec: 0,
+            questionStartMs: 0,
+            combo: 0,
+            solved: false,
+            xrayOn: false,
+            peekingBlind: false,
+            soundEnabled: true,
+            beamTilt: 0,
+            reelProgress: 0,
+            targetReelProgress: 0,
+            rodTensionPulse: 0,
+            splashParticles: [],
+            practiceOnly: false,
+            practiceQueue: []
+        };
+
+        // 初始化 Firebase 認證與雲端即時監聽
+        async function initCloudSync() {
+            try {
+                const localRaw = localStorage.getItem('equation-angler-save-v2');
+                if (localRaw) { try { saveData = { ...createFreshUserProfile(saveData.name), ...JSON.parse(localRaw) }; } catch (e) {} }
+                updateLocalStatsUI();
+                if (typeof __firebase_config === 'undefined') {
+                    currentUserId = localStorage.getItem('equation-angler-local-uid') || crypto.randomUUID();
+                    localStorage.setItem('equation-angler-local-uid', currentUserId);
+                    document.getElementById('playerUidBadge').textContent = currentUserId;
+                    updateSyncStatus(false, '本機單人模式');
+                    updateGlobalHeader(); renderMapCards();
+                    return;
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // 先完成驗證再執行任何 Firestore 操作
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                currentUserId = currentUser?.uid || crypto.randomUUID();
+                const shortSuffix = currentUserId.slice(-4).toUpperCase();
+                saveData.name = `釣手#${shortSuffix}`;
+                document.getElementById('playerUidBadge').textContent = currentUserId;
+
+                // 讀取玩家個人雲端進度（路徑：/artifacts/{appId}/users/{userId}/profile/main）
+                const privateRef = doc(db, 'artifacts', appId, 'users', currentUserId, 'profile', 'main');
+                const privateSnap = await getDoc(privateRef);
+                if (privateSnap.exists()) {
+                    const loaded = privateSnap.data();
+                    saveData = {
+                        ...createFreshUserProfile(saveData.name),
+                        ...loaded,
+                        stageStars: { ...createFreshUserProfile('').stageStars, ...(loaded.stageStars || {}) },
+                        stageRecords: loaded.stageRecords ? JSON.parse(loaded.stageRecords) : {}
+                    };
+                } else {
+                    await persistSaveData();
+                }
+
+                updateSyncStatus(true, '全球即時連線中');
+                updateGlobalHeader();
+                renderMapCards();
+
+                // 監聽全球公開排行榜（路徑：/artifacts/{appId}/public/data/leaderboard）
+                const lbCol = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
+                onSnapshot(lbCol, (snapshot) => {
+                    const list = [];
+                    snapshot.forEach((docSnap) => {
+                        list.push({ uid: docSnap.id, ...docSnap.data() });
+                    });
+                    globalPlayersList = list;
+                    renderLeaderboard();
+                }, (err) => {
+                    console.warn('排行榜監聽異常', err);
+                    updateSyncStatus(false, '排行榜連線中斷');
+                });
+            } catch (e) {
+                console.warn('雲端初始化失敗，切換為離線體驗模式', e);
+                updateSyncStatus(false, '離線體驗模式');
+            }
+        }
+
+        function updateSyncStatus(isOnline, labelText) {
+            const dot = document.getElementById('cloudStatusDot');
+            const badge = document.getElementById('onlineSyncBadge');
+            if (dot) {
+                dot.className = `w-2.5 h-2.5 rounded-full inline-block ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`;
+            }
+            if (badge) {
+                badge.textContent = isOnline ? `● ${labelText}` : `○ ${labelText}`;
+                badge.className = isOnline
+                    ? 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black'
+                    : 'px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black';
+            }
+        }
+
+        // 將個人完整存檔與公開排行榜成績同步至 Firestore
+        async function persistSaveData() {
+            try { localStorage.setItem('equation-angler-save-v2', JSON.stringify(saveData)); } catch (e) {}
+            updateLocalStatsUI();
+            if (!db || !currentUser || !currentUserId) return;
+            try {
+                const stars = getTotalStars();
+                const gear = getCurrentGear();
+                const avgSec = getAvgSolveSeconds(saveData);
+
+                // 1. 儲存個人完整進度（私有路徑）
+                const privateRef = doc(db, 'artifacts', appId, 'users', currentUserId, 'profile', 'main');
+                await setDoc(privateRef, {
+                    name: saveData.name,
+                    unlockedStage: saveData.unlockedStage,
+                    freeUnlock: !!saveData.freeUnlock,
+                    stageStars: saveData.stageStars,
+                    caughtFish: saveData.caughtFish,
+                    caughtJunk: saveData.caughtJunk,
+                    seenStage5Story: !!saveData.seenStage5Story,
+                    totalScore: saveData.totalScore || 0,
+                    solvedCount: saveData.solvedCount || 0,
+                    totalSolveTimeSec: saveData.totalSolveTimeSec || 0,
+                    fastestQuestionSec: saveData.fastestQuestionSec,
+                    stageRecords: JSON.stringify(saveData.stageRecords || {}),
+                    githubUrl: saveData.githubUrl || '',
+                    difficulty: saveData.difficulty || 'normal',
+                    wrongAnswers: saveData.wrongAnswers || [],
+                    totalMistakes: saveData.totalMistakes || 0,
+                    updatedAt: Date.now()
+                }, { merge: true });
+
+                // 2. 更新全球公開排行榜（公開路徑）
+                const publicRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', currentUserId);
+                await setDoc(publicRef, {
+                    name: saveData.name,
+                    totalScore: saveData.totalScore || 0,
+                    avgSec: avgSec,
+                    fastestSec: saveData.fastestQuestionSec,
+                    stars: stars,
+                    gearName: `${gear.emoji} ${gear.name}`,
+                    solvedCount: saveData.solvedCount || 0,
+                    updatedAt: Date.now()
+                }, { merge: true });
+            } catch (e) {
+                console.warn('同步雲端分數時發生錯誤', e);
+            }
+        }
+
+        function getActiveUserName() {
+            return (saveData && saveData.name) ? saveData.name : '小釣手';
+        }
+
+        function getTotalStars() {
+            return Object.values(saveData.stageStars).reduce((a, b) => a + b, 0);
+        }
+
+        function getCurrentGear() {
+            const stars = getTotalStars();
+            let gear = GEAR_TIERS[0];
+            for (const t of GEAR_TIERS) {
+                if (stars >= t.minStars) gear = t;
+            }
+            return gear;
+        }
+
+        function getAvgSolveSeconds(userObj = saveData) {
+            if (!userObj || !userObj.solvedCount || userObj.solvedCount <= 0) return null;
+            return +(userObj.totalSolveTimeSec / userObj.solvedCount).toFixed(1);
+        }
+
+        function getDifficulty() { return DIFFICULTIES[saveData.difficulty] || DIFFICULTIES.normal; }
+        function renderDifficultyOptions() {
+            const wrap = document.getElementById('difficultyOptions'); if (!wrap) return;
+            wrap.innerHTML = Object.entries(DIFFICULTIES).map(([key, d]) => `<button onclick="setDifficulty('${key}')" class="difficulty-card ${saveData.difficulty === key ? 'active ring-2 ring-indigo-400' : ''} rounded-2xl border-2 ${key === 'hard' ? 'border-rose-200 bg-rose-50' : key === 'easy' ? 'border-emerald-200 bg-emerald-50' : 'border-indigo-200 bg-indigo-50'} p-2 text-left"><div class="font-black text-sm">${d.icon} ${d.label}</div><div class="text-[10px] font-bold text-slate-500 leading-tight mt-1">${d.desc}</div></button>`).join('');
+            const d = getDifficulty(); document.getElementById('difficultyStatus').textContent = `${d.icon} ${d.label}`;
+        }
+        function setDifficulty(key) { if (!DIFFICULTIES[key]) return; saveData.difficulty = key; persistSaveData(); renderDifficultyOptions(); renderMapCards(); }
+        function updateLocalStatsUI() {
+            const solved = saveData.solvedCount || 0, mistakes = saveData.totalMistakes || 0;
+            const els = { localSolvedStat: solved, localAvgStat: getAvgSolveSeconds(saveData) == null ? '—' : `${getAvgSolveSeconds(saveData)}s`, localMistakeStat: mistakes, localAccuracyStat: solved + mistakes ? `${Math.round(solved / (solved + mistakes) * 100)}%` : '—', wrongCountBadge: (saveData.wrongAnswers || []).length };
+            Object.entries(els).forEach(([id, val]) => { const el = document.getElementById(id); if (el) el.textContent = val; });
+        }
+        function rememberWrongAnswer(stageIdx, qIdx) {
+            const key = `${STAGES[stageIdx].id}:${STAGES[stageIdx].questions[qIdx].id}`;
+            saveData.wrongAnswers = Array.isArray(saveData.wrongAnswers) ? saveData.wrongAnswers : [];
+            const existing = saveData.wrongAnswers.find(x => x.key === key);
+            if (existing) existing.mistakes = (existing.mistakes || 1) + 1;
+            else saveData.wrongAnswers.push({ key, stageIdx, qIdx, mistakes: 1, addedAt: Date.now() });
+        }
+
+        function calculateQuestionScore(stage, q, elapsedSec, mistakes, stepsTaken, combo) {
+            const basePoints = stage.id * 100 + (q.boss ? 150 : 0);
+            const speedBonus = Math.max(10, Math.round(80 - Math.max(0, elapsedSec - 8) * 3.5));
+            const accuracyBonus = mistakes === 0 ? (stepsTaken <= q.minSteps ? 50 : 25) : 0;
+            const comboBonus = combo >= 3 ? (combo - 2) * 20 : 0;
+            const total = Math.round((basePoints + speedBonus + accuracyBonus + comboBonus) * getDifficulty().scoreMul);
+            return { total, speedBonus, accuracyBonus, comboBonus };
+        }
+
+        function getLiveQuestionElapsedSec() {
+            if (!game.questionStartMs || game.solved) return 0;
+            return Math.max(0, (performance.now() - game.questionStartMs) / 1000);
+        }
+
+        function updateLiveTimerAndScoreUI() {
+            const timerEl = document.getElementById('liveTimerText');
+            const ptsEl = document.getElementById('livePointsText');
+            if (!timerEl || !ptsEl || document.getElementById('gameScreen').classList.contains('hidden')) return;
+
+            const elapsed = getLiveQuestionElapsedSec();
+            timerEl.textContent = `${elapsed.toFixed(1)}s`;
+
+            const stage = STAGES[game.stageIdx];
+            const q = game.origQ;
+            if (stage && q) {
+                const preview = calculateQuestionScore(stage, q, elapsed, game.questionMistakes, game.stepsTaken, game.combo);
+                ptsEl.textContent = `${preview.total}`;
+            }
+        }
+
+        /* =====================================================================
+           三、Tone.js 合成音效引擎（免外部音檔、安全降級）
+           ===================================================================== */
+        let audioReady = false;
+        let synthBell = null;
+        let synthBass = null;
+
+        function initAudioContext() {
+            if (audioReady || !game.soundEnabled) return;
+            try {
+                if (typeof Tone !== 'undefined') {
+                    Tone.start();
+                    synthBell = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: 'triangle' },
+                        envelope: { attack: 0.02, decay: 0.15, sustain: 0.1, release: 0.4 }
+                    }).toDestination();
+                    synthBell.volume.value = -10;
+
+                    synthBass = new Tone.MembraneSynth().toDestination();
+                    synthBass.volume.value = -10;
+                    audioReady = true;
+                }
+            } catch (e) {
+                console.warn('音效初始化略過', e);
+            }
+        }
+
+        function playSound(type) {
+            if (!game.soundEnabled) return;
+            initAudioContext();
+            if (!audioReady || !synthBell) return;
+            try {
+                const now = Tone.now();
+                if (type === 'click') {
+                    synthBell.triggerAttackRelease('C5', '32n', now);
+                } else if (type === 'reel') {
+                    synthBell.triggerAttackRelease('E5', '16n', now);
+                    synthBell.triggerAttackRelease('G5', '16n', now + 0.08);
+                    synthBell.triggerAttackRelease('C6', '16n', now + 0.16);
+                } else if (type === 'error') {
+                    synthBass.triggerAttackRelease('G2', '8n', now);
+                    synthBass.triggerAttackRelease('E2', '8n', now + 0.12);
+                } else if (type === 'catch') {
+                    synthBell.triggerAttackRelease(['C5', 'E5', 'G5'], '8n', now);
+                    synthBell.triggerAttackRelease(['D5', 'F5', 'A5'], '8n', now + 0.14);
+                    synthBell.triggerAttackRelease(['E5', 'G5', 'C6'], '4n', now + 0.28);
+                } else if (type === 'junk') {
+                    synthBass.triggerAttackRelease('C3', '16n', now);
+                    synthBell.triggerAttackRelease('D4', '8n', now + 0.1);
+                    synthBell.triggerAttackRelease('C4', '4n', now + 0.22);
+                } else if (type === 'fanfare') {
+                    const notes = ['C5', 'E5', 'G5', 'C6'];
+                    notes.forEach((n, idx) => synthBell.triggerAttackRelease(n, '8n', now + idx * 0.11));
+                }
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            game.soundEnabled = !game.soundEnabled;
+            document.getElementById('btnSoundToggle').textContent = game.soundEnabled ? '🔊' : '🔇';
+            if (game.soundEnabled) playSound('click');
+        }
+
+        /* =====================================================================
+           四、畫面切換、線上釣手名稱、GitHub 連結與全球排行榜渲染
+           ===================================================================== */
+        function updateGlobalHeader() {
+            const stars = getTotalStars();
+            const gear = getCurrentGear();
+            document.getElementById('headerUserName').textContent = getActiveUserName();
+            document.getElementById('headerRankBadge').textContent = `${gear.emoji} ${gear.name}`;
+            document.getElementById('headerStarCount').textContent = `⭐ ${stars} / 15`;
+            document.getElementById('headerScoreCount').textContent = `🏆 ${saveData.totalScore || 0} 分`;
+            document.getElementById('mapGearName').textContent = `${gear.emoji} ${gear.name}`;
+            document.getElementById('mapHighScore').textContent = `${saveData.totalScore || 0} 分`;
+            document.getElementById('compendiumCountBadge').textContent =
+                saveData.caughtFish.length + saveData.caughtJunk.length;
+            document.getElementById('freeUnlockToggle').checked = !!saveData.freeUnlock;
+        }
+
+        function openUserModal() {
+            playSound('click');
+            document.getElementById('userModalFeedback').textContent = '';
+            const input = document.getElementById('newUserNameInput');
+            input.value = getActiveUserName();
+            document.getElementById('userModal').classList.remove('hidden');
+            setTimeout(() => input.focus(), 60);
+        }
+
+        function closeUserModal() {
+            playSound('click');
+            document.getElementById('userModal').classList.add('hidden');
+        }
+
+        async function saveOnlinePlayerName() {
+            const input = document.getElementById('newUserNameInput');
+            const feedback = document.getElementById('userModalFeedback');
+            const cleanName = (input.value || '').trim();
+
+            if (!cleanName) {
+                feedback.textContent = '請先輸入你的釣手名稱喔！';
+                return;
+            }
+
+            saveData.name = cleanName;
+            feedback.textContent = '';
+            document.getElementById('userModal').classList.add('hidden');
+            playSound('catch');
+            updateGlobalHeader();
+            renderLeaderboard();
+            await persistSaveData();
+        }
+
+        function openGithubModal() {
+            playSound('click');
+            const input = document.getElementById('githubRepoInput');
+            const msg = document.getElementById('githubFeedbackMsg');
+            msg.textContent = '';
+            input.value = saveData.githubUrl || '';
+            updateGithubActionRow(saveData.githubUrl || '');
+            document.getElementById('githubModal').classList.remove('hidden');
+        }
+
+        function closeGithubModal() {
+            playSound('click');
+            document.getElementById('githubModal').classList.add('hidden');
+        }
+
+        function updateGithubActionRow(url) {
+            const row = document.getElementById('githubLinkActionRow');
+            const anchor = document.getElementById('githubExternalAnchor');
+            if (url && /^https?:\/\//i.test(url)) {
+                row.classList.remove('hidden');
+                anchor.href = url;
+            } else {
+                row.classList.add('hidden');
+            }
+        }
+
+        async function saveGithubUrl() {
+            const input = document.getElementById('githubRepoInput');
+            const msg = document.getElementById('githubFeedbackMsg');
+            const val = (input.value || '').trim();
+            if (val && !/^https?:\/\//i.test(val)) {
+                msg.className = 'text-xs font-bold text-rose-500 min-h-[16px]';
+                msg.textContent = '請輸入完整網址（開頭需為 https://）';
+                return;
+            }
+            saveData.githubUrl = val;
+            updateGithubActionRow(val);
+            msg.className = 'text-xs font-bold text-emerald-600 min-h-[16px]';
+            msg.textContent = val ? '✅ 已綁定你的 GitHub 連結！' : '已清除連結';
+            playSound('click');
+            await persistSaveData();
+        }
+
+        function copyShareUrl() {
+            const targetUrl = saveData.githubUrl || window.location.href;
+            const tempInput = document.createElement('input');
+            tempInput.value = targetUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                const msg = document.getElementById('githubFeedbackMsg');
+                msg.className = 'text-xs font-bold text-sky-600 min-h-[16px]';
+                msg.textContent = '📋 已複製網址！傳給同學或掃碼就能一起上排行榜 PK！';
+                playSound('reel');
+            } catch (e) {}
+            document.body.removeChild(tempInput);
+        }
+
+        function renderLeaderboard() {
+            const wrap = document.getElementById('leaderboardList');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+
+            // 合併雲端玩家與自己目前最新本機數據（確保離線或剛得分時零延遲顯示）
+            const mapByUid = new Map();
+            globalPlayersList.forEach(item => {
+                mapByUid.set(item.uid, item);
+            });
+            if (currentUserId) {
+                mapByUid.set(currentUserId, {
+                    uid: currentUserId,
+                    name: saveData.name,
+                    totalScore: saveData.totalScore || 0,
+                    avgSec: getAvgSolveSeconds(saveData),
+                    stars: getTotalStars(),
+                    gearName: `${getCurrentGear().emoji} ${getCurrentGear().name}`
+                });
+            }
+
+            const ranked = Array.from(mapByUid.values())
+                .sort((a, b) => {
+                    const scoreA = a.totalScore || 0;
+                    const scoreB = b.totalScore || 0;
+                    if (scoreB !== scoreA) return scoreB - scoreA;
+                    if (a.avgSec == null && b.avgSec == null) return (b.stars || 0) - (a.stars || 0);
+                    if (a.avgSec == null) return 1;
+                    if (b.avgSec == null) return -1;
+                    return a.avgSec - b.avgSec;
+                })
+                .slice(0, 18);
+
+            if (ranked.length === 0) {
+                wrap.innerHTML = `<div class="col-span-full text-center text-xs font-bold text-slate-400 py-4">快去釣起第一尾魚，搶下全球排行榜冠軍寶座！</div>`;
+                return;
+            }
+
+            ranked.forEach((entry, idx) => {
+                const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                const isMe = entry.uid === currentUserId;
+                const card = document.createElement('div');
+                card.className = `p-3 rounded-2xl border-2 flex items-center justify-between gap-2 ${
+                    isMe ? 'bg-amber-50 border-amber-400 shadow-sm' : 'bg-slate-50 border-slate-200'
+                }`;
+                card.innerHTML = `
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="text-lg font-black w-7 text-center shrink-0">${medal}</span>
+                        <div class="truncate">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-black text-sm text-slate-800 truncate">${escapeHtml(entry.name || '無名釣手')}</span>
+                                ${isMe ? '<span class="px-1.5 py-0.2 rounded bg-amber-500 text-white text-[10px] font-black shrink-0">你</span>' : ''}
+                            </div>
+                            <div class="text-[11px] font-bold text-slate-500">
+                                均速：${entry.avgSec != null ? `${entry.avgSec} 秒/題` : '熱身中'} ・ ⭐ ${entry.stars || 0}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div class="font-black text-base text-emerald-700">${entry.totalScore || 0}</div>
+                        <div class="text-[10px] font-bold text-slate-400">總得分</div>
+                    </div>
+                `;
+                wrap.appendChild(card);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function toggleFreeUnlock(checked) {
+            saveData.freeUnlock = checked;
+            persistSaveData();
+            renderMapCards();
+        }
+
+        function showMapScreen() {
+            document.getElementById('mapScreen').classList.remove('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('battleScreen').classList.add('hidden');
+            document.getElementById('btnMapReturn').classList.add('hidden');
+            cleanupBattleListener();
+            updateGlobalHeader();
+            renderMapCards();
+            renderLeaderboard();
+        }
+
+        function renderMapCards() {
+            renderDifficultyOptions(); updateLocalStatsUI();
+            const container = document.getElementById('stageCardsGrid');
+            container.innerHTML = '';
+
+            STAGES.forEach((stage, idx) => {
+                const isUnlocked = saveData.freeUnlock || stage.id <= saveData.unlockedStage;
+                const stars = saveData.stageStars[stage.id] || 0;
+                const rec = (saveData.stageRecords && saveData.stageRecords[stage.id]) || null;
+                const starHtml = [1, 2, 3].map(n =>
+                    `<span class="${n <= stars ? 'text-yellow-300 drop-shadow' : 'text-black/20'}">★</span>`
+                ).join('');
+
+                const card = document.createElement('div');
+                card.className = `rounded-3xl p-5 border-4 transition-all flex flex-col justify-between gap-4 shadow-lg ${
+                    isUnlocked
+                        ? 'bg-white border-white hover:-translate-y-1 hover:shadow-xl'
+                        : 'bg-slate-200/80 border-slate-300 opacity-75'
+                }`;
+
+                const previewEq = formatQuestionPreview(stage.questions[0], stage.useXNotation);
+
+                card.innerHTML = `
+                    <div class="space-y-3">
+                        <div class="rounded-2xl p-3.5 text-white bg-gradient-to-r ${stage.colorTheme} flex items-center justify-between shadow-inner">
+                            <div>
+                                <div class="text-xs font-black opacity-90">${stage.badge} ・ ${stage.rankTitle}</div>
+                                <h3 class="text-xl font-black">${stage.title}</h3>
+                            </div>
+                            <div class="text-2xl tracking-tight">${starHtml}</div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-black">
+                                🎯 ${stage.concept}
+                            </span>
+                            <span class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-black">
+                                例：${previewEq}
+                            </span>
+                        </div>
+
+                        ${rec ? `
+                            <div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black flex items-center justify-between">
+                                <span>🏆 最佳得分：${rec.bestScore} 分</span>
+                                <span>⏱️ 均速：${rec.avgSec}s/題</span>
+                            </div>
+                        ` : ''}
+
+                        <p class="text-xs sm:text-sm text-slate-600 font-bold leading-relaxed">
+                            ${stage.desc}
+                        </p>
+                    </div>
+
+                    <div>
+                        ${isUnlocked ? `
+                            <button onclick="startStage(${idx})" class="game-btn w-full bg-gradient-to-r ${stage.colorTheme} text-white border-black/25 py-2.5 rounded-2xl font-black text-base shadow">
+                                ${stars > 0 ? '🎣 再次挑戰（拼高分＆三星！）' : '🎣 出發垂釣！'}
+                            </button>
+                        ` : `
+                            <div class="w-full bg-slate-300 text-slate-600 py-2.5 rounded-2xl font-black text-sm text-center">
+                                🔒 先完成第 ${stage.id - 1} 關即可解鎖
+                            </div>
+                        `}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function formatQuestionPreview(q, useX) {
+            const sym = useX ? 'x' : '🐟';
+            if (q.boxCount > 0) return `${q.boxCount}(${sym} + ${q.boxInside}) = ${q.rc}`;
+            let left = (q.lf === 1 ? sym : `${q.lf}${sym}`);
+            if (q.lc > 0) left += ` + ${q.lc}`;
+            if (q.lc < 0) left += ` - ${Math.abs(q.lc)}`;
+            let right = '';
+            if (q.rf > 0) right += (q.rf === 1 ? sym : `${q.rf}${sym}`) + ' + ';
+            right += q.rc;
+            return `${left} = ${right}`;
+        }
+
+        /* =====================================================================
+           五、關卡啟動與題目流程控制
+           ===================================================================== */
+        function startStage(stageIdx, startQIdx = 0, practiceOnly = false, practiceQueue = []) {
+            playSound('click');
+            game.stageIdx = stageIdx;
+            game.qIdx = 0;
+            game.stageMistakes = 0;
+            game.stageScore = 0;
+            game.stageTimeSec = 0;
+            game.combo = 0;
+            game.xrayOn = false;
+            game.practiceOnly = practiceOnly;
+            game.practiceQueue = practiceOnly ? (practiceQueue.length ? practiceQueue.slice() : [startQIdx]) : [];
+
+            document.getElementById('mapScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('hidden');
+            document.getElementById('btnMapReturn').classList.remove('hidden');
+
+            const stage = STAGES[stageIdx];
+            // 第五關專屬按鈕顯示
+            const isStage5 = stage.useXNotation;
+            document.getElementById('btnXrayToggle').classList.toggle('hidden', !isStage5);
+            document.getElementById('btnReplayStory').classList.toggle('hidden', !isStage5);
+            updateXrayButtonUI();
+
+            // 調整畫布尺寸並載入第 1 題
+            resizePondCanvas();
+            loadQuestion(startQIdx);
+
+            // 若是第一次進第五關，跳出老船長「符號 x 覺醒」劇情
+            if (isStage5 && !saveData.seenStage5Story) {
+                saveData.seenStage5Story = true;
+                persistSaveData();
+                openAwakeningModal();
+            }
+        }
+
+        function openAwakeningModal() {
+            document.getElementById('awakeningModal').classList.remove('hidden');
+        }
+        function closeAwakeningModal() {
+            playSound('click');
+            document.getElementById('awakeningModal').classList.add('hidden');
+        }
+
+        function toggleXrayMode() {
+            playSound('click');
+            game.xrayOn = !game.xrayOn;
+            updateXrayButtonUI();
+            renderScaleAndEquation();
+        }
+
+        function updateXrayButtonUI() {
+            const btn = document.getElementById('btnXrayToggle');
+            const label = document.getElementById('xrayLabel');
+            if (game.xrayOn) {
+                label.textContent = 'X光透視蛙鏡：開（顯示🐟）';
+                btn.classList.remove('bg-indigo-500', 'hover:bg-indigo-600', 'border-indigo-700');
+                btn.classList.add('bg-cyan-500', 'hover:bg-cyan-600', 'border-cyan-700');
+            } else {
+                label.textContent = 'X光透視蛙鏡：關';
+                btn.classList.add('bg-indigo-500', 'hover:bg-indigo-600', 'border-indigo-700');
+                btn.classList.remove('bg-cyan-500', 'hover:bg-cyan-600', 'border-cyan-700');
+            }
+        }
+
+        function loadQuestion(qIdx) {
+            const stage = STAGES[game.stageIdx];
+            const q = stage.questions[qIdx];
+
+            game.qIdx = qIdx;
+            game.origQ = q;
+            game.eq = {
+                lf: q.lf || 0,
+                lc: q.lc || 0,
+                rf: q.rf || 0,
+                rc: q.rc || 0,
+                boxCount: q.boxCount || 0,
+                boxInside: q.boxInside || 0
+            };
+            game.selectedTool = null;
+            game.stepsTaken = 0;
+            game.historyTags = [];
+            game.questionMistakes = 0;
+            game.solved = false;
+            game.peekingBlind = false;
+            game.questionStartMs = performance.now();
+            game.beamTilt = 0;
+            game.targetReelProgress = 0.08;
+            updateLiveTimerAndScoreUI();
+            document.getElementById('hudStageBadge').textContent = stage.badge;
+            document.getElementById('hudStageTitle').textContent = stage.title;
+            renderProgressDots();
+            renderTensionHearts();
+            updateComboBadge();
+
+            // 魚訊文字
+            const statusText = q.boss
+                ? `👑 水域魚王「${q.fish}」上鉤啦！穩住釣線！`
+                : q.blind
+                    ? `🌊 水下盲釣挑戰！神祕魚影咬餌了！`
+                    : `🎣 浮標下沉！「${q.fish}」咬鉤囉！`;
+            document.getElementById('fishStatusText').textContent = statusText;
+            document.getElementById('fishStatusIcon').textContent = q.boss ? '👑' : '🎣';
+
+            // 依關卡解鎖顯示可用工具按鈕
+            ['sub', 'add', 'div', 'subFish'].forEach(t => {
+                const btn = document.getElementById(`tool-${t}`);
+                const unlocked = stage.allowedTools.includes(t);
+                btn.classList.toggle('hidden', !unlocked);
+                btn.classList.remove('tool-active');
+            });
+
+            // 切換回解題控制面板
+            document.getElementById('solvingControls').classList.remove('hidden');
+            document.getElementById('netCatchPanel').classList.add('hidden');
+            resetNumberPicker();
+
+            // 設定開局親切引導語
+            setCaptainMessage(getOpeningGuidance(stage, q), 'normal');
+
+            // 渲染天平與方程式
+            renderScaleAndEquation();
+            spawnSplash(0.75, 0.56, 12);
+        }
+
+        function getOpeningGuidance(stage, q) {
+            if (q.boxCount > 0) {
+                return `這尾大魚躲在 ${q.boxCount} 個一模一樣的「釣魚便當盒」裡！先平均分進 ${q.boxCount} 個魚桶打開盒子吧！`;
+            }
+            if (stage.id === 1) {
+                return `想辦法讓天平左邊只剩下「1 隻神秘魚」，看看右邊剩下幾公斤！`;
+            }
+            if (stage.id === 2) {
+                return q.lc < 0
+                    ? `神秘魚被紅氣球拉輕了 ${Math.abs(q.lc)} 公斤！試著把少掉的重量「補上」吧！`
+                    : `左邊有 ${q.lf} 隻一樣重的神秘魚，用「平均分籃」算算看 1 隻多重！`;
+            }
+            if (stage.id === 3) {
+                return `這題需要兩步喔！口訣：「先清理多餘的鉛墜或氣球，再來平均分籃！」`;
+            }
+            if (stage.id === 4) {
+                return `天平左右兩邊都有神秘魚！先用「同步放生」讓右邊的魚游走，畫面就會變超清爽！`;
+            }
+            return `秘境大魚用「x」代表神秘魚！如果一時看不習慣，隨時可以按上方的「X光透視蛙鏡」喔！`;
+        }
+
+        function renderProgressDots() {
+            const stage = STAGES[game.stageIdx];
+            const wrap = document.getElementById('hudProgressDots');
+            wrap.innerHTML = '';
+            stage.questions.forEach((q, idx) => {
+                const dot = document.createElement('div');
+                const isDone = idx < game.qIdx;
+                const isCurr = idx === game.qIdx;
+                dot.className = `w-7 h-7 rounded-full flex items-center justify-center text-xs font-black border-2 transition-all ${
+                    isDone
+                        ? 'bg-emerald-500 border-emerald-600 text-white'
+                        : isCurr
+                            ? 'bg-amber-400 border-amber-600 text-amber-950 scale-110 shadow'
+                            : 'bg-slate-100 border-slate-300 text-slate-400'
+                }`;
+                dot.textContent = isDone ? '✓' : (q.boss ? '👑' : (idx + 1));
+                wrap.appendChild(dot);
+            });
+        }
+
+        function renderTensionHearts() {
+            const wrap = document.getElementById('tensionHearts');
+            const remaining = Math.max(0, 3 - game.questionMistakes);
+            let html = '';
+            for (let i = 0; i < 3; i++) {
+                html += i < remaining
+                    ? '<span title="釣線安全">🟢</span>'
+                    : '<span class="opacity-40" title="張力受損">💥</span>';
+            }
+            wrap.innerHTML = html;
+        }
+
+        function updateComboBadge() {
+            const badge = document.getElementById('comboBadge');
+            if (game.combo >= 3) {
+                badge.classList.remove('hidden');
+                document.getElementById('comboNum').textContent = game.combo;
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function setCaptainMessage(text, mood = 'normal') {
+            const box = document.getElementById('captainBox');
+            const msg = document.getElementById('captainMessage');
+            const avatar = document.getElementById('captainAvatar');
+            const title = document.getElementById('captainTitle');
+
+            msg.textContent = text;
+            box.classList.remove('border-amber-300', 'bg-white', 'border-rose-400', 'bg-rose-50', 'border-emerald-400', 'bg-emerald-50');
+
+            if (mood === 'warn') {
+                box.classList.add('border-rose-400', 'bg-rose-50');
+                avatar.textContent = '😱';
+                title.textContent = '⚠️ 釣線滿弓警報！';
+                title.className = 'text-xs font-black text-rose-600';
+            } else if (mood === 'good') {
+                box.classList.add('border-emerald-400', 'bg-emerald-50');
+                avatar.textContent = '🤩';
+                title.textContent = '✨ 漂亮收線！';
+                title.className = 'text-xs font-black text-emerald-700';
+            } else if (mood === 'hint') {
+                box.classList.add('border-amber-400', 'bg-amber-50');
+                avatar.textContent = '💡';
+                title.textContent = '🧑‍✈️ 老船長救援秘笈';
+                title.className = 'text-xs font-black text-amber-700';
+            } else {
+                box.classList.add('border-amber-300', 'bg-white');
+                avatar.textContent = '🧑‍✈️';
+                title.textContent = '老船長現場指導';
+                title.className = 'text-xs font-black text-amber-700';
+            }
+        }
+
+        /* =====================================================================
+           六、天平視覺化與方程式算式渲染
+           ===================================================================== */
+        function shouldShowX() {
+            const stage = STAGES[game.stageIdx];
+            return stage.useXNotation && !game.xrayOn;
+        }
+
+        function renderScaleAndEquation() {
+            const eq = game.eq;
+            const showX = shouldShowX();
+            const q = game.origQ;
+
+            // 水下盲釣模式透明度控制
+            const blindBanner = document.getElementById('blindFishingBanner');
+            const scaleWrap = document.getElementById('balanceVisualWrap');
+            if (q.blind && !game.solved) {
+                blindBanner.classList.remove('hidden');
+                scaleWrap.style.opacity = game.peekingBlind ? '1' : '0.26';
+            } else {
+                blindBanner.classList.add('hidden');
+                scaleWrap.style.opacity = '1';
+            }
+
+            // 渲染左右秤盤物件
+            const leftPan = document.getElementById('leftPanItems');
+            const rightPan = document.getElementById('rightPanItems');
+            leftPan.innerHTML = '';
+            rightPan.innerHTML = '';
+
+            // --- 左盤渲染 ---
+            if (eq.boxCount > 0) {
+                // 釣魚便當盒（括號視覺化）
+                for (let i = 0; i < eq.boxCount; i++) {
+                    leftPan.appendChild(createBentoBoxToken(eq.boxInside, showX));
+                }
+            } else {
+                for (let i = 0; i < eq.lf; i++) {
+                    leftPan.appendChild(createFishToken(showX, q.color));
+                }
+                if (eq.lc > 0) {
+                    leftPan.appendChild(createWeightToken(eq.lc));
+                } else if (eq.lc < 0) {
+                    leftPan.appendChild(createBalloonToken(Math.abs(eq.lc)));
+                }
+            }
+
+            // --- 右盤渲染 ---
+            for (let i = 0; i < eq.rf; i++) {
+                rightPan.appendChild(createFishToken(showX, q.color));
+            }
+            if (eq.rc > 0 || (eq.rf === 0 && eq.rc === 0)) {
+                rightPan.appendChild(createWeightToken(eq.rc));
+            }
+
+            // 渲染步驟歷史軌跡
+            const trail = document.getElementById('stepHistoryTrail');
+            if (game.historyTags.length === 0) {
+                trail.innerHTML = `<span class="text-sky-600">📌 目標：讓左邊只剩下 1 ${showX ? '個 x' : '隻神秘魚'}</span>`;
+            } else {
+                trail.innerHTML = game.historyTags
+                    .map(t => `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">${t}</span>`)
+                    .join('<span class="text-slate-300">➔</span>');
+            }
+
+            // 渲染清晰方程式算式
+            const disp = document.getElementById('equationDisplay');
+            disp.innerHTML = buildEquationHTML(eq, showX);
+        }
+
+        function createFishToken(showX, fishColor) {
+            const el = document.createElement('div');
+            if (showX) {
+                el.className = 'w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white border-2 border-indigo-200 shadow-md flex items-center justify-center font-black text-2xl italic';
+                el.textContent = 'x';
+            } else {
+                el.className = 'px-1.5 py-1 rounded-2xl bg-sky-100 border-2 border-sky-300 shadow-sm flex flex-col items-center';
+                el.innerHTML = `
+                    <svg width="36" height="24" viewBox="0 0 60 40" class="drop-shadow-sm">
+                        <path d="M14 20 Q28 4 46 20 Q28 36 14 20 Z" fill="${fishColor || '#38bdf8'}" stroke="#0f172a" stroke-width="2.5"/>
+                        <polygon points="15,20 4,10 6,30" fill="${fishColor || '#38bdf8'}" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round"/>
+                        <circle cx="38" cy="17" r="3" fill="#ffffff"/>
+                        <circle cx="39" cy="17" r="1.5" fill="#0f172a"/>
+                    </svg>
+                    <span class="text-[10px] font-black text-sky-800 leading-none">? kg</span>
+                `;
+            }
+            return el;
+        }
+
+        function createWeightToken(kg) {
+            const el = document.createElement('div');
+            el.className = 'px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-slate-600 to-slate-800 text-white border-2 border-slate-400 shadow-md flex flex-col items-center min-w-[52px]';
+            el.innerHTML = `
+                <div class="w-4 h-1.5 bg-slate-300 rounded-full -mt-1 mb-0.5"></div>
+                <span class="text-sm sm:text-base font-black leading-tight">${kg}</span>
+                <span class="text-[10px] text-slate-300 font-bold leading-none">公斤</span>
+            `;
+            return el;
+        }
+
+        function createBalloonToken(kg) {
+            const el = document.createElement('div');
+            el.className = 'animate-float px-2 py-1.5 rounded-full bg-gradient-to-b from-rose-400 to-rose-600 text-white border-2 border-rose-200 shadow-md flex flex-col items-center min-w-[50px]';
+            el.innerHTML = `
+                <span class="text-xs sm:text-sm font-black leading-tight">-${kg}</span>
+                <span class="text-[9px] text-rose-100 font-bold leading-none">浮力氣球</span>
+            `;
+            return el;
+        }
+
+        function createBentoBoxToken(insideKg, showX) {
+            const el = document.createElement('div');
+            el.className = 'px-2 py-1.5 rounded-2xl bg-amber-100 border-2 border-amber-500 shadow-md flex items-center gap-1';
+            el.innerHTML = `
+                <span class="text-sm sm:text-base font-black ${showX ? 'text-indigo-700 italic' : 'text-sky-700'}">
+                    ${showX ? 'x' : '🐟'}
+                </span>
+                <span class="text-xs font-black text-amber-800">+${insideKg}</span>
+            `;
+            return el;
+        }
+
+        function buildEquationHTML(eq, showX) {
+            const sym = showX
+                ? `<span class="text-indigo-300 italic font-black">x</span>`
+                : `<span class="inline-flex items-center px-1.5 py-0.5 rounded-xl bg-sky-100 text-sky-800 text-2xl sm:text-3xl">🐟</span>`;
+
+            let leftStr = '';
+            if (eq.boxCount > 0) {
+                leftStr = `<span class="text-amber-300">${eq.boxCount}</span><span class="text-slate-300">(</span>${sym} <span class="text-emerald-300">+</span> <span class="text-white">${eq.boxInside}</span><span class="text-slate-300">)</span>`;
+            } else {
+                if (eq.lf === 1) leftStr += sym;
+                else if (eq.lf > 1) leftStr += `<span class="text-sky-300">${eq.lf}</span>${showX ? '' : '隻'}${sym}`;
+
+                if (eq.lc > 0) {
+                    leftStr += ` <span class="text-emerald-300">+</span> <span class="text-white">${eq.lc}</span>`;
+                } else if (eq.lc < 0) {
+                    leftStr += ` <span class="text-rose-400">-</span> <span class="text-rose-300">${Math.abs(eq.lc)}</span>`;
+                }
+            }
+
+            let rightStr = '';
+            if (eq.rf > 0) {
+                rightStr += (eq.rf === 1 ? sym : `<span class="text-purple-300">${eq.rf}</span>${showX ? '' : '隻'}${sym}`);
+                if (eq.rc > 0) rightStr += ` <span class="text-emerald-300">+</span> <span class="text-white">${eq.rc}</span>`;
+            } else {
+                rightStr = `<span class="text-amber-300">${eq.rc}</span>`;
+            }
+
+            return `<span>${leftStr}</span> <span class="text-amber-400 mx-1">=</span> <span>${rightStr}</span>`;
+        }
+
+        function peekScale() {
+            playSound('click');
+            game.peekingBlind = true;
+            renderScaleAndEquation();
+            setTimeout(() => {
+                game.peekingBlind = false;
+                if (!game.solved) renderScaleAndEquation();
+            }, 3000);
+        }
+
+        /* =====================================================================
+           七、工具選擇與解題步驟邏輯（含精準迷思診斷與教學回饋）
+           ===================================================================== */
+        function resetNumberPicker() {
+            game.selectedTool = null;
+            ['sub', 'add', 'div', 'subFish'].forEach(t => {
+                document.getElementById(`tool-${t}`).classList.remove('tool-active');
+            });
+            document.getElementById('numberPickerPrompt').textContent = '👆 請先點選上方的一個動作按鈕';
+            document.getElementById('numberChipsContainer').innerHTML =
+                '<span class="text-xs text-slate-400 font-bold">選好動作後，這裡會出現數字選項喔！</span>';
+        }
+
+        function selectTool(tool) {
+            if (game.solved) return;
+            playSound('click');
+            game.selectedTool = tool;
+
+            ['sub', 'add', 'div', 'subFish'].forEach(t => {
+                document.getElementById(`tool-${t}`).classList.toggle('tool-active', t === tool);
+            });
+
+            const prompts = {
+                sub:     '🔵 兩邊同時「拿走」幾公斤鉛墜？',
+                add:     '🟢 兩邊同時「補上」幾公斤鉛墜？',
+                div:     '🟠 兩邊同時「平均分裝」進幾個魚桶？',
+                subFish: `🟣 兩邊同時「放生」幾${shouldShowX() ? '個 x' : '隻神秘魚'}？`
+            };
+            document.getElementById('numberPickerPrompt').textContent = prompts[tool];
+
+            // 智慧產生 6 個合理且必含正解的數字選項
+            const chips = generateSmartNumberChoices(tool);
+            const container = document.getElementById('numberChipsContainer');
+            container.innerHTML = '';
+
+            const colorClass = {
+                sub:     'bg-sky-500 hover:bg-sky-600 border-sky-700 text-white',
+                add:     'bg-emerald-500 hover:bg-emerald-600 border-emerald-700 text-white',
+                div:     'bg-amber-500 hover:bg-amber-600 border-amber-700 text-white',
+                subFish: 'bg-purple-500 hover:bg-purple-600 border-purple-700 text-white'
+            }[tool];
+
+            chips.forEach(num => {
+                const btn = document.createElement('button');
+                btn.className = `game-btn ${colorClass} px-4 sm:px-5 py-2 rounded-2xl text-lg sm:text-xl font-black min-w-[56px] shadow`;
+                btn.textContent = tool === 'subFish'
+                    ? `${num}${shouldShowX() ? 'x' : '🐟'}`
+                    : (tool === 'div' ? `÷ ${num}` : `${num}`);
+                btn.onclick = () => applyOperation(tool, num);
+                container.appendChild(btn);
+            });
+        }
+
+        function generateSmartNumberChoices(tool) {
+            const eq = game.eq;
+            const mustInclude = new Set();
+            const extraPool = new Set();
+
+            // 1. 優先確保該步驟的「真正需要操作數字」一定被放入選項池，絕不被截斷
+            if (tool === 'sub') {
+                if (eq.lc > 0) mustInclude.add(eq.lc);
+                if (eq.rc > 0 && eq.rc <= 30) extraPool.add(eq.rc);
+            } else if (tool === 'add') {
+                if (eq.lc < 0) mustInclude.add(Math.abs(eq.lc));
+                if (eq.rc > 0 && eq.rc <= 30) extraPool.add(eq.rc);
+            } else if (tool === 'div') {
+                if (eq.boxCount > 1) mustInclude.add(eq.boxCount);
+                if (eq.lf > 1) mustInclude.add(eq.lf);
+            } else if (tool === 'subFish') {
+                if (eq.rf > 0) mustInclude.add(eq.rf);
+                if (eq.lf > 1) extraPool.add(eq.lf);
+            }
+
+            // 2. 補充合理的鄰近干擾數字
+            const anchor = Array.from(mustInclude)[0] || Math.abs(eq.lc) || eq.boxInside || eq.lf || 3;
+            [anchor + 1, anchor + 2, Math.max(1, anchor - 1), 2, 3, 4, 5, 6, 8, 10].forEach(n => {
+                if (n > 0 && !mustInclude.has(n)) extraPool.add(n);
+            });
+
+            const combined = Array.from(mustInclude);
+            for (const n of extraPool) {
+                if (combined.length >= 6) break;
+                combined.push(n);
+            }
+
+            return combined.sort((a, b) => a - b);
+        }
+
+        // 執行玩家選定的等量公理動作，並進行精準迷思診斷
+        function applyOperation(tool, n) {
+            if (game.solved) return;
+            const eq = game.eq;
+            const symLabel = shouldShowX() ? 'x' : '神秘魚';
+
+            // ===== 情況 A：目前是第五關「釣魚便當盒」括號模式 k(x + a) = b =====
+            if (eq.boxCount > 0) {
+                if (tool === 'div') {
+                    if (n === eq.boxCount) {
+                        // 正確打開便當盒！
+                        eq.lf = 1;
+                        eq.lc = eq.boxInside;
+                        eq.rc = eq.rc / eq.boxCount;
+                        eq.boxCount = 0;
+                        eq.boxInside = 0;
+                        recordGoodStep(`兩邊平分 ÷${n}`, `太棒了！${n} 個便當盒平分拆開，現在只剩下 1 個盒子啦！`);
+                        return;
+                    } else {
+                        triggerMistake(`⚠️ 左邊有 ${eq.boxCount} 個一樣的釣魚便當盒，要平均分裝進「${eq.boxCount} 個魚桶」才打得開喔！`, -8);
+                        return;
+                    }
+                } else {
+                    triggerMistake(`⚠️ 裡面的 ${eq.boxInside} 公斤被鎖在 ${eq.boxCount} 個釣魚便當盒裡面啦！先「平均分籃 (÷${eq.boxCount})」打開盒子吧！`, 8);
+                    return;
+                }
+            }
+
+            // ===== 情況 B：一般線性天平模式 =====
+
+            // 1. 同步放生 (兩邊同減 n 隻魚)
+            if (tool === 'subFish') {
+                if (eq.rf === 0) {
+                    triggerMistake(`⚠️ 右邊已經沒有${symLabel}了喔！不需要再放生，改處理鉛墜或平均分籃吧！`, -7);
+                    return;
+                }
+                if (n > eq.rf) {
+                    triggerMistake(`⚠️ 右邊只有 ${eq.rf} 隻${symLabel}，不夠放生 ${n} 隻喔！試著兩邊同時放生「${eq.rf}」隻吧！`, 9);
+                    return;
+                }
+                // 合法且有幫助！
+                eq.lf -= n;
+                eq.rf -= n;
+                const msg = eq.rf === 0
+                    ? `帥氣！右邊的${symLabel}全部游走了，現在只剩左邊有${symLabel}！`
+                    : `兩邊各放生 ${n} 隻，依然完美平衡！還能再放生喔！`;
+                recordGoodStep(`同步放生 ${n}${shouldShowX() ? 'x' : '🐟'}`, msg);
+                return;
+            }
+
+            // 2. 平均分籃 (兩邊同除以 n)
+            if (tool === 'div') {
+                if (eq.rf > 0) {
+                    triggerMistake(`⚠️ 右邊還有${symLabel}呢！先把右邊的${symLabel}「同步放生」，再來平均分籃吧！`, 8);
+                    return;
+                }
+                if (eq.lc !== 0) {
+                    triggerMistake(`⚠️ 鋸子卡住了！旁邊還有 ${Math.abs(eq.lc)} 公斤的${eq.lc > 0 ? '鉛墜' : '氣球'}切不開，先把零頭清乾淨再平分最輕鬆！`, -9);
+                    return;
+                }
+                if (eq.lf === 1) {
+                    triggerMistake(`⚠️ 左邊已經只有 1 隻${symLabel}，不用再平分啦！`, 5);
+                    return;
+                }
+                if (n !== eq.lf) {
+                    triggerMistake(`⚠️ 左邊有 ${eq.lf} 隻一樣重的${symLabel}，要平均分裝進「${eq.lf} 個魚桶」才算得出一隻多重喔！`, 7);
+                    return;
+                }
+                // 完美整除！
+                eq.lf = 1;
+                eq.rc = eq.rc / n;
+                recordGoodStep(`平均分籃 ÷${n}`, `滋滋滋——平均分裝完成！單隻${symLabel}的重量現身了！`);
+                return;
+            }
+
+            // 3. 拿走鉛墜 (兩邊同減 n)
+            if (tool === 'sub') {
+                if (eq.lc < 0) {
+                    // 常見迷思：看到減號反而再減！
+                    triggerMistake(`⚠️ 浮力氣球已經把魚拉輕 ${Math.abs(eq.lc)} 公斤了！再拿走會更輕，應該要「補上 ${Math.abs(eq.lc)} 公斤」把它變回來喔！`, -9);
+                    return;
+                }
+                if (eq.lc === 0) {
+                    triggerMistake(`⚠️ 左邊已經沒有多餘的鉛墜可以拿走了！看看是不是該「平均分籃」或「同步放生」？`, -7);
+                    return;
+                }
+                if (n > eq.lc) {
+                    triggerMistake(`⚠️ 左邊只有 ${eq.lc} 公斤鉛墜，不夠拿走 ${n} 公斤喔！我們只想把左邊多出來的 ${eq.lc} 公斤清乾淨！`, 9);
+                    return;
+                }
+                // 合法步驟（包含完全清空或部分清空）
+                eq.lc -= n;
+                eq.rc -= n;
+                const msg = eq.lc === 0
+                    ? `漂亮！兩邊同時拿走 ${n} 公斤，左邊的鉛墜清得乾乾淨淨！`
+                    : `兩邊依然平衡！左邊還剩 ${eq.lc} 公斤鉛墜，可以繼續拿走喔！`;
+                recordGoodStep(`兩邊拿走 -${n}`, msg);
+                return;
+            }
+
+            // 4. 補上鉛墜 (兩邊同加 n)
+            if (tool === 'add') {
+                if (eq.lc > 0) {
+                    // 常見迷思：看到加號還繼續加
+                    triggerMistake(`⚠️ 左邊已經多了 ${eq.lc} 公斤鉛墜，再補上去會越積越多喔！應該要「拿走 ${eq.lc} 公斤」才對！`, 9);
+                    return;
+                }
+                if (eq.lc === 0) {
+                    triggerMistake(`⚠️ 左邊沒有浮力氣球，不用補鉛墜啦！看看能不能直接「平均分籃」吧！`, 7);
+                    return;
+                }
+                if (n > Math.abs(eq.lc)) {
+                    triggerMistake(`⚠️ 補太多啦！氣球只拉輕了 ${Math.abs(eq.lc)} 公斤，只要剛好補上「${Math.abs(eq.lc)}」公斤就能抵銷！`, 8);
+                    return;
+                }
+                // 合法抵銷負常數！
+                eq.lc += n;
+                eq.rc += n;
+                const msg = eq.lc === 0
+                    ? `太準啦！補上 ${n} 公斤剛好抵銷紅氣球，天平穩如泰山！`
+                    : `很棒，氣球變小了！再補上 ${Math.abs(eq.lc)} 公斤就完全抵銷囉！`;
+                recordGoodStep(`兩邊補上 +${n}`, msg);
+                return;
+            }
+        }
+
+        function recordGoodStep(tag, praiseMsg) {
+            playSound('reel');
+            game.stepsTaken++;
+            game.historyTags.push(tag);
+            resetNumberPicker();
+
+            // 判斷是否已經解出 1🐟 = ans
+            const isSolved = (game.eq.boxCount === 0 && game.eq.lf === 1 && game.eq.lc === 0 && game.eq.rf === 0);
+
+            if (isSolved) {
+                game.solved = true;
+                game.targetReelProgress = 0.96;
+                spawnSplash(0.32, 0.54, 24);
+                setCaptainMessage(`🎉 算出答案啦！1 ${shouldShowX() ? '個 x' : '隻神秘魚'} = ${game.eq.rc} 公斤！快點擊下方抄網把它撈起來！`, 'good');
+                document.getElementById('solvingControls').classList.add('hidden');
+                document.getElementById('netCatchPanel').classList.remove('hidden');
+                document.getElementById('netAnswerPreview').textContent = game.eq.rc;
+            } else {
+                // 估算收線進度
+                const prog = Math.min(0.82, 0.15 + (game.stepsTaken / (game.origQ.minSteps + 0.3)) * 0.72);
+                game.targetReelProgress = prog;
+                spawnSplash(0.75 - prog * 0.4, 0.56, 14);
+                setCaptainMessage(praiseMsg, 'good');
+            }
+
+            // 天平微晃後回正
+            triggerBeamWobble(4, true);
+            renderScaleAndEquation();
+        }
+
+        function triggerMistake(warnMsg, tiltDeg) {
+            playSound('error');
+            game.questionMistakes++;
+            game.stageMistakes++;
+            saveData.totalMistakes = (saveData.totalMistakes || 0) + 1;
+            rememberWrongAnswer(game.stageIdx, game.qIdx);
+            persistSaveData();
+            game.combo = 0;
+            game.rodTensionPulse = 1.0;
+
+            updateComboBadge();
+            renderTensionHearts();
+            triggerBeamWobble(tiltDeg, false);
+
+            // 搖晃算式卡片強化回饋
+            const card = document.getElementById('scaleCard');
+            card.classList.remove('animate-shake');
+            void card.offsetWidth;
+            card.classList.add('animate-shake');
+
+            // 連續錯 3 次 -> 觸發「永不空軍」斷線保底機制
+            if (game.questionMistakes >= getDifficulty().mistakeLimit) {
+                setCaptainMessage('💥 哎呀釣線撐不住斷掉啦！不過等等——水底好像勾到東西了！', 'warn');
+                setTimeout(openJunkModal, 550);
+                return;
+            }
+
+            // 連續錯 2 次 -> 主動附上老船長黃金救援提示
+            if (game.questionMistakes === 2 && saveData.difficulty !== 'hard') {
+                setCaptainMessage(`${warnMsg} 💡 救援提示：${getExactNextHint()}`, 'hint');
+            } else {
+                setCaptainMessage(warnMsg, 'warn');
+            }
+        }
+
+        function triggerBeamWobble(deg, settleFast) {
+            const beam = document.getElementById('scaleBeamWrap');
+            beam.style.transform = `rotate(${deg}deg)`;
+            setTimeout(() => {
+                beam.style.transform = 'rotate(0deg)';
+            }, settleFast ? 260 : 520);
+        }
+
+        function getExactNextHint() {
+            const eq = game.eq;
+            if (eq.boxCount > 0) {
+                return `先按橘色「平均分籃」，再點「÷ ${eq.boxCount}」打開釣魚便當盒！`;
+            }
+            if (eq.rf > 0) {
+                return `先按紫色「同步放生」，再點「${eq.rf}」，讓右邊的魚游走！`;
+            }
+            if (eq.lc > 0) {
+                return `先按藍色「拿走鉛墜」，再點「${eq.lc}」，清掉左邊多餘的鉛墜！`;
+            }
+            if (eq.lc < 0) {
+                return `先按綠色「補上鉛墜」，再點「${Math.abs(eq.lc)}」，把少掉的重量補回來！`;
+            }
+            if (eq.lf > 1) {
+                return `最後按橘色「平均分籃」，再點「÷ ${eq.lf}」，就能算出 1 隻多重！`;
+            }
+            return `快按下方綠色「撈進抄網」收魚吧！`;
+        }
+
+        function showCaptainHint() {
+            playSound('click');
+            setCaptainMessage(getExactNextHint(), 'hint');
+        }
+
+        /* =====================================================================
+           八、抄網驗算起魚、得分速度統計、永不空軍雜物、與過關結算
+           ===================================================================== */
+        function completeCatch() {
+            playSound('catch');
+            const q = game.origQ;
+            const stage = STAGES[game.stageIdx];
+            const elapsedSec = Math.max(0.1, +(getLiveQuestionElapsedSec()).toFixed(1));
+
+            game.combo++;
+            updateComboBadge();
+
+            // 計算本題得分與速度加成並寫入使用者紀錄
+            const scoreCalc = calculateQuestionScore(
+                stage, q, elapsedSec, game.questionMistakes, game.stepsTaken, game.combo
+            );
+            game.stageScore += scoreCalc.total;
+            game.stageTimeSec = +(game.stageTimeSec + elapsedSec).toFixed(1);
+
+            saveData.totalScore = (saveData.totalScore || 0) + scoreCalc.total;
+            saveData.solvedCount = (saveData.solvedCount || 0) + 1;
+            saveData.totalSolveTimeSec = +((saveData.totalSolveTimeSec || 0) + elapsedSec).toFixed(1);
+            if (saveData.fastestQuestionSec === null || elapsedSec < saveData.fastestQuestionSec) {
+                saveData.fastestQuestionSec = elapsedSec;
+            }
+
+            // 記錄入漁獲圖鑑
+            if (!saveData.caughtFish.includes(q.id)) {
+                saveData.caughtFish.push(q.id);
+            }
+            saveData.wrongAnswers = (saveData.wrongAnswers || []).filter(x => x.key !== `${stage.id}:${q.id}`);
+            persistSaveData();
+            updateGlobalHeader();
+
+            // 填充起魚慶祝視窗
+            document.getElementById('catchFishSvg').innerHTML = buildBigFishSVG(q.color, q.boss);
+            document.getElementById('catchFishName').textContent = (q.boss ? '👑 ' : '') + q.fish;
+            document.getElementById('catchFishMeta').textContent = `體長 ${q.len} cm ・ 解出重量 ${q.ans} 公斤`;
+            document.getElementById('catchVerifyFormula').textContent = buildVerificationText(q);
+            document.getElementById('catchElapsedSec').textContent = elapsedSec.toFixed(1);
+            document.getElementById('catchSpeedBonus').textContent = `+${scoreCalc.speedBonus}`;
+            document.getElementById('catchEarnedPts').textContent = `+${scoreCalc.total}`;
+
+            const praise = game.questionMistakes === 0 && game.stepsTaken <= q.minSteps
+                ? '🌟 神竿秒殺！零失誤且使用最精簡步數！'
+                : '👍 穩紮穩打！順利把大魚拉進抄網！';
+            document.getElementById('catchStepPraise').textContent = praise;
+
+            document.getElementById('catchModal').classList.remove('hidden');
+        }
+
+        function buildVerificationText(q) {
+            const a = q.ans;
+            if (q.boxCount > 0) {
+                return `${q.boxCount} × (${a} + ${q.boxInside}) = ${q.boxCount} × ${a + q.boxInside} = ${q.rc} ✅ 完美平衡！`;
+            }
+            let leftStr = q.lf === 1 ? `${a}` : `${q.lf}×${a}`;
+            if (q.lc > 0) leftStr += ` + ${q.lc}`;
+            if (q.lc < 0) leftStr += ` - ${Math.abs(q.lc)}`;
+
+            if (q.rf > 0) {
+                const rightStr = q.rf === 1 ? `${a} + ${q.rc}` : `${q.rf}×${a} + ${q.rc}`;
+                const total = q.lf * a + q.lc;
+                return `左邊 ${leftStr} = ${total}，右邊 ${rightStr} = ${total} ✅ 完美平衡！`;
+            }
+            return `${leftStr} = ${q.rc} ✅ 完美平衡！`;
+        }
+
+        function nextQuestionOrFinish() {
+            playSound('click');
+            document.getElementById('catchModal').classList.add('hidden');
+            const stage = STAGES[game.stageIdx];
+
+            if (game.practiceOnly) {
+                if (game.practiceQueue.length > 1) {
+                    game.practiceQueue.shift();
+                    const nextPractice = game.practiceQueue[0];
+                    if (nextPractice.stageIdx !== undefined && nextPractice.stageIdx !== game.stageIdx) {
+                        startStage(nextPractice.stageIdx, nextPractice.qIdx, true, game.practiceQueue);
+                    } else {
+                        loadQuestion(nextPractice.qIdx !== undefined ? nextPractice.qIdx : nextPractice);
+                    }
+                    return;
+                }
+                game.practiceOnly = false; game.practiceQueue = []; showMapScreen(); return;
+            }
+            if (game.qIdx + 1 < stage.questions.length) {
+                loadQuestion(game.qIdx + 1);
+            } else {
+                openStageClearModal();
+            }
+        }
+
+        function openJunkModal() {
+            playSound('junk');
+            const junk = JUNK_ITEMS[Math.floor(Math.random() * JUNK_ITEMS.length)];
+            if (!saveData.caughtJunk.includes(junk.id)) {
+                saveData.caughtJunk.push(junk.id);
+                persistSaveData();
+            }
+            updateGlobalHeader();
+
+            document.getElementById('junkEmoji').textContent = junk.emoji;
+            document.getElementById('junkName').textContent = junk.name;
+            document.getElementById('junkQuote').textContent = junk.quote;
+            document.getElementById('junkRescueTip').textContent = getExactNextHint();
+            document.getElementById('junkModal').classList.remove('hidden');
+        }
+
+        function retryCurrentFish() {
+            playSound('click');
+            document.getElementById('junkModal').classList.add('hidden');
+            // 保留當前進度或重洗該題釣線，讓孩子帶提示穩穩過關
+            game.questionMistakes = 0;
+            renderTensionHearts();
+            setCaptainMessage(`換上超強新釣線！提示：${getExactNextHint()}`, 'hint');
+        }
+
+        function openStageClearModal() {
+            playSound('fanfare');
+            const stage = STAGES[game.stageIdx];
+            const qCount = stage.questions.length;
+            const stageAvgSec = +(game.stageTimeSec / qCount).toFixed(1);
+
+            // 計算星等：0 失誤 = 3★，1~2 失誤 = 2★，其餘過關 = 1★
+            let earnedStars = 1;
+            let evalText = '成功突破這片水域！多練幾次就能拿下滿分三星喔！';
+            if (game.stageMistakes === 0) {
+                earnedStars = 3;
+                evalText = '太不可思議了！全程零失誤神級控線，獲得最高三星榮耀！';
+            } else if (game.stageMistakes <= 2) {
+                earnedStars = 2;
+                evalText = '表現超穩健！離完美三星只差一點點！';
+            }
+
+            // 更新最高星等、關卡紀錄與下一關解鎖
+            if (earnedStars > (saveData.stageStars[stage.id] || 0)) {
+                saveData.stageStars[stage.id] = earnedStars;
+            }
+            if (!saveData.stageRecords) saveData.stageRecords = {};
+            const prevRec = saveData.stageRecords[stage.id];
+            saveData.stageRecords[stage.id] = {
+                bestScore: Math.max(prevRec ? prevRec.bestScore : 0, game.stageScore),
+                avgSec: prevRec ? Math.min(prevRec.avgSec, stageAvgSec) : stageAvgSec,
+                stars: Math.max(prevRec ? prevRec.stars : 0, earnedStars)
+            };
+            if (stage.id + 1 > saveData.unlockedStage && stage.id < STAGES.length) {
+                saveData.unlockedStage = stage.id + 1;
+            }
+            persistSaveData();
+            updateGlobalHeader();
+
+            document.getElementById('clearStageName').textContent = `${stage.title} 過關！`;
+            document.getElementById('clearStarsDisplay').innerHTML = [1, 2, 3]
+                .map(n => `<span class="${n <= earnedStars ? 'text-yellow-400 drop-shadow' : 'text-slate-200'}">★</span>`)
+                .join('');
+            document.getElementById('clearEvalText').textContent = evalText;
+            document.getElementById('clearMistakesStat').textContent = `${game.stageMistakes} 次`;
+            document.getElementById('clearScoreSpeedStat').textContent = `${game.stageScore} 分 ・ ${stageAvgSec}s/題`;
+            document.getElementById('clearBadgeStat').textContent = stage.rankTitle;
+
+            const hasNext = game.stageIdx + 1 < STAGES.length;
+            const btnNext = document.getElementById('btnNextStage');
+            btnNext.classList.toggle('hidden', !hasNext);
+
+            document.getElementById('stageClearModal').classList.remove('hidden');
+        }
+
+        function closeStageClearAndMap() {
+            playSound('click');
+            document.getElementById('stageClearModal').classList.add('hidden');
+            showMapScreen();
+        }
+
+        function goToNextStage() {
+            playSound('click');
+            document.getElementById('stageClearModal').classList.add('hidden');
+            startStage(game.stageIdx + 1);
+        }
+
+        /* =====================================================================
+           九、圖鑑視窗與 SVG 魚類繪製
+           ===================================================================== */
+        let currentCompTab = 'fish';
+
+        function openCompendium() {
+            playSound('click');
+            document.getElementById('compendiumModal').classList.remove('hidden');
+            document.getElementById('fishCollectedNum').textContent = saveData.caughtFish.length;
+            document.getElementById('junkCollectedNum').textContent = saveData.caughtJunk.length;
+            switchCompendiumTab(currentCompTab);
+        }
+
+        function closeCompendium() {
+            playSound('click');
+            document.getElementById('compendiumModal').classList.add('hidden');
+        }
+
+        function switchCompendiumTab(tab) {
+            currentCompTab = tab;
+            const tabFish = document.getElementById('tabFish');
+            const tabJunk = document.getElementById('tabJunk');
+            const activeCls = 'px-4 py-2 font-black text-sm rounded-t-2xl bg-white text-amber-700 border-t-2 border-x-2 border-amber-200';
+            const idleCls   = 'px-4 py-2 font-black text-sm rounded-t-2xl text-slate-500 hover:text-amber-700';
+
+            tabFish.className = tab === 'fish' ? activeCls : idleCls;
+            tabJunk.className = tab === 'junk' ? activeCls : idleCls;
+
+            const body = document.getElementById('compendiumBody');
+            body.innerHTML = '';
+
+            if (tab === 'fish') {
+                STAGES.forEach(st => {
+                    st.questions.forEach(q => {
+                        const got = saveData.caughtFish.includes(q.id);
+                        const card = document.createElement('div');
+                        card.className = `rounded-2xl p-3 border-2 text-center flex flex-col items-center gap-1 ${
+                            got ? 'bg-sky-50 border-sky-200' : 'bg-slate-100 border-slate-200 opacity-60'
+                        }`;
+                        card.innerHTML = `
+                            <div class="w-20 h-14 flex items-center justify-center">
+                                ${buildBigFishSVG(got ? q.color : '#94a3b8', q.boss && got)}
+                            </div>
+                            <div class="text-xs font-black text-slate-800">${got ? (q.boss ? '👑 ' : '') + q.fish : '？？？'}</div>
+                            <div class="text-[11px] font-bold text-slate-500">${got ? `${q.len}cm ・ ${st.title}` : st.title}</div>
+                        `;
+                        body.appendChild(card);
+                    });
+                });
+            } else {
+                JUNK_ITEMS.forEach(item => {
+                    const got = saveData.caughtJunk.includes(item.id);
+                    const card = document.createElement('div');
+                    card.className = `rounded-2xl p-3 border-2 text-center flex flex-col items-center gap-1 ${
+                        got ? 'bg-orange-50 border-orange-200' : 'bg-slate-100 border-slate-200 opacity-60'
+                    }`;
+                    card.innerHTML = `
+                        <div class="text-4xl py-1 ${got ? '' : 'grayscale brightness-50'}">${item.emoji}</div>
+                        <div class="text-xs font-black text-slate-800">${got ? item.name : '未發掘寶物'}</div>
+                        <div class="text-[10px] font-bold text-orange-600 leading-tight">${got ? item.quote : '斷線時有機會拉起！'}</div>
+                    `;
+                    body.appendChild(card);
+                });
+            }
+        }
+
+        function buildBigFishSVG(color, isBoss) {
+            return `
+                <svg viewBox="0 0 140 90" class="w-full h-full drop-shadow-md">
+                    ${isBoss ? '<polygon points="68,14 76,2 84,12 92,2 98,16" fill="#facc15" stroke="#b45309" stroke-width="2"/>' : ''}
+                    <!-- 尾鰭 -->
+                    <polygon points="36,48 10,24 16,48 10,72" fill="${color}" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- 背鰭 -->
+                    <path d="M55 28 Q75 10 92 30" fill="${color}" stroke="#0f172a" stroke-width="3"/>
+                    <!-- 魚身 -->
+                    <ellipse cx="76" cy="48" rx="44" ry="25" fill="${color}" stroke="#0f172a" stroke-width="3"/>
+                    <!-- 亮白肚皮 -->
+                    <path d="M46 56 Q76 72 108 56" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="6" stroke-linecap="round"/>
+                    <!-- 魚鱗紋 -->
+                    <path d="M62 42 Q68 48 62 54 M74 40 Q80 48 74 56" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="3" stroke-linecap="round"/>
+                    <!-- 眼睛 -->
+                    <circle cx="102" cy="42" r="6.5" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+                    <circle cx="104" cy="42" r="3" fill="#0f172a"/>
+                    <!-- 微笑 -->
+                    <path d="M108 53 Q114 55 117 50" fill="none" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+            `;
+        }
+
+        /* =====================================================================
+           十、動態垂釣水景 Canvas 動畫迴圈（響應式縮放 + 粒子特效）
+           ===================================================================== */
+        let pondCanvas = null;
+        let pondCtx = null;
+        let animTime = 0;
+
+        function resizePondCanvas() {
+            pondCanvas = document.getElementById('pondCanvas');
+            if (!pondCanvas) return;
+            const rect = pondCanvas.parentElement.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            pondCanvas.width = Math.max(300, rect.width * dpr);
+            pondCanvas.height = Math.max(180, rect.height * dpr);
+            pondCtx = pondCanvas.getContext('2d');
+            pondCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function spawnSplash(normX, normY, count) {
+            for (let i = 0; i < count; i++) {
+                game.splashParticles.push({
+                    x: normX,
+                    y: normY,
+                    vx: (Math.random() - 0.5) * 0.014,
+                    vy: -Math.random() * 0.02 - 0.005,
+                    life: 1.0,
+                    size: Math.random() * 4 + 2.5
+                });
+            }
+        }
+
+        function drawPondScene() {
+            if (!pondCanvas || !pondCtx || document.getElementById('gameScreen').classList.contains('hidden')) {
+                requestAnimationFrame(drawPondScene);
+                return;
+            }
+
+            animTime += 0.04;
+            const rect = pondCanvas.parentElement.getBoundingClientRect();
+            const w = rect.width;
+            const h = rect.height;
+            const ctx = pondCtx;
+            const stage = STAGES[game.stageIdx];
+            const gear = getCurrentGear();
+
+            // 平滑插值收線進度
+            game.reelProgress += (game.targetReelProgress - game.reelProgress) * 0.08;
+            if (game.rodTensionPulse > 0) game.rodTensionPulse = Math.max(0, game.rodTensionPulse - 0.03);
+            document.getElementById('reelPercentText').textContent = `${Math.round(game.reelProgress * 100)}%`;
+
+            // 1. 天空漸層
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.56);
+            skyGrad.addColorStop(0, stage.skyTop);
+            skyGrad.addColorStop(1, stage.skyBottom);
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, w, h * 0.58);
+
+            // 太陽／月亮與緩緩飄動的白雲
+            ctx.fillStyle = stage.id === 5 ? '#fef08a' : '#fde047';
+            ctx.beginPath();
+            ctx.arc(w * 0.84, h * 0.19, 18, 0, Math.PI * 2);
+            ctx.fill();
+
+            drawCloud(ctx, ((animTime * 8) % (w + 100)) - 50, h * 0.16, 0.85);
+            drawCloud(ctx, ((animTime * 5 + w * 0.55) % (w + 100)) - 50, h * 0.26, 0.65);
+
+            // 2. 遠山剪影
+            ctx.fillStyle = stage.id === 5 ? 'rgba(99, 102, 241, 0.25)' : 'rgba(16, 185, 129, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(0, h * 0.56);
+            ctx.quadraticCurveTo(w * 0.25, h * 0.32, w * 0.52, h * 0.56);
+            ctx.quadraticCurveTo(w * 0.78, h * 0.36, w, h * 0.56);
+            ctx.fill();
+
+            // 3. 水面漸層與波浪
+            const waterY = h * 0.55;
+            const waterGrad = ctx.createLinearGradient(0, waterY, 0, h);
+            waterGrad.addColorStop(0, stage.waterTop);
+            waterGrad.addColorStop(1, stage.waterBottom);
+            ctx.fillStyle = waterGrad;
+            ctx.fillRect(0, waterY, w, h - waterY);
+
+            // 閃亮水波線
+            ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+            ctx.lineWidth = 2;
+            for (let row = 0; row < 3; row++) {
+                ctx.beginPath();
+                const ry = waterY + 14 + row * 22;
+                for (let x = 0; x <= w; x += 24) {
+                    const y = ry + Math.sin(x * 0.03 + animTime * (1.2 + row * 0.3)) * 3;
+                    if (x === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+
+            // 4. 左側木棧道與可愛釣魚佬
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(0, waterY - 8, w * 0.26, 12);
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(w * 0.07, waterY + 4, 8, h * 0.25);
+            ctx.fillRect(w * 0.21, waterY + 4, 8, h * 0.25);
+
+            const anglerX = w * 0.16;
+            const anglerY = waterY - 8;
+            // 身體
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.roundRect(anglerX - 11, anglerY - 28, 22, 26, 7);
+            ctx.fill();
+            // 頭
+            ctx.fillStyle = '#fed7aa';
+            ctx.beginPath();
+            ctx.arc(anglerX, anglerY - 37, 11, 0, Math.PI * 2);
+            ctx.fill();
+            // 釣魚佬草帽
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath();
+            ctx.ellipse(anglerX, anglerY - 44, 17, 4.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(anglerX, anglerY - 45, 9, Math.PI, 0);
+            ctx.fill();
+
+            // 5. 魚在水中的位置（隨解題收線進度往岸邊靠近！）
+            const fishX = w * (0.82 - game.reelProgress * 0.50) + Math.sin(animTime * 2.4) * 5;
+            const fishY = waterY + (game.solved ? -10 : 34) + Math.sin(animTime * 3.1) * 4;
+            const bobberX = fishX - 10;
+            const bobberY = waterY + Math.sin(animTime * 4) * (3 + game.rodTensionPulse * 6);
+
+            // 6. 彎曲釣竿（受張力與進度影響彎曲度）
+            const rodStartX = anglerX + 8;
+            const rodStartY = anglerY - 20;
+            const bendExtra = game.rodTensionPulse * 24 + (game.origQ && game.origQ.boss ? 10 : 0);
+            const rodTipX = anglerX + w * 0.24;
+            const rodTipY = anglerY - 56 + bendExtra;
+
+            ctx.strokeStyle = gear.rodColor;
+            ctx.lineWidth = 4.5;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(rodStartX, rodStartY);
+            ctx.quadraticCurveTo(anglerX + w * 0.15, anglerY - 68, rodTipX, rodTipY);
+            ctx.stroke();
+
+            // 竿尾亮點
+            ctx.fillStyle = gear.tipColor;
+            ctx.beginPath();
+            ctx.arc(rodTipX, rodTipY, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 7. 釣線（張力警報時變紅閃爍）
+            ctx.strokeStyle = game.rodTensionPulse > 0.2 ? '#ef4444' : 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = game.rodTensionPulse > 0.2 ? 2.5 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(rodTipX, rodTipY);
+            ctx.lineTo(bobberX, bobberY);
+            ctx.lineTo(fishX, fishY);
+            ctx.stroke();
+
+            // 8. 紅白浮標
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(bobberX, bobberY - 3, 5.5, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(bobberX, bobberY - 3, 5.5, 0, Math.PI);
+            ctx.fill();
+
+            // 9. 水下魚影（解出時躍出水面發光！）
+            const fishColor = (game.origQ && game.origQ.color) ? game.origQ.color : '#38bdf8';
+            ctx.save();
+            ctx.translate(fishX, fishY);
+            ctx.fillStyle = game.solved ? fishColor : 'rgba(15, 23, 42, 0.32)';
+            const scaleFish = (game.origQ && game.origQ.boss) ? 1.35 : 1.0;
+            ctx.scale(scaleFish, scaleFish);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 18, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(15, 0);
+            ctx.lineTo(26, -8);
+            ctx.lineTo(26, 8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+
+            // 10. 連勝 3+ 黃金狂咬閃亮星塵
+            if (game.combo >= 3) {
+                for (let i = 0; i < 5; i++) {
+                    const sx = ((animTime * 35 + i * 97) % w);
+                    const sy = waterY - 12 + Math.sin(animTime * 2 + i) * 18;
+                    ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // 11. 水花粒子
+            for (let i = game.splashParticles.length - 1; i >= 0; i--) {
+                const p = game.splashParticles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.0012;
+                p.life -= 0.03;
+                if (p.life <= 0) {
+                    game.splashParticles.splice(i, 1);
+                    continue;
+                }
+                ctx.fillStyle = `rgba(255, 255, 255, ${p.life})`;
+                ctx.beginPath();
+                ctx.arc(p.x * w, p.y * h, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            updateLiveTimerAndScoreUI();
+            requestAnimationFrame(drawPondScene);
+        }
+
+        function drawCloud(ctx, x, y, s) {
+            ctx.fillStyle = 'rgba(255,255,255,0.75)';
+            ctx.beginPath();
+            ctx.arc(x, y, 14 * s, 0, Math.PI * 2);
+            ctx.arc(x + 14 * s, y - 4 * s, 16 * s, 0, Math.PI * 2);
+            ctx.arc(x + 28 * s, y, 13 * s, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        /* =====================================================================
+           十一、多人即時搶魚對戰系統（正確魚 = 玩家數 1/3，干擾魚 = 玩家數 2 倍）
+           ===================================================================== */
+        const FISH_PALETTE = [
+            '#38bdf8', '#fb7185', '#fbbf24', '#34d399',
+            '#c084fc', '#f97316', '#f43f5e', '#22d3ee',
+            '#a3e635', '#818cf8', '#f472b6', '#2dd4bf'
+        ];
+
+        // 高對比隨機答案色牌樣式（背景色 + 文字色），確保每尾魚的數字顏色都隨機變化
+        const BADGE_PALETTE = [
+            { bg: '#ffffff', text: '#0f172a', border: '#0f172a' },
+            { bg: '#fef08a', text: '#854d0e', border: '#ca8a04' },
+            { bg: '#bbf7d0', text: '#14532d', border: '#16a34a' },
+            { bg: '#bae6fd', text: '#0c4a6e', border: '#0284c7' },
+            { bg: '#fecdd3', text: '#881337', border: '#e11d48' },
+            { bg: '#e9d5ff', text: '#581c87', border: '#9333ea' },
+            { bg: '#fed7aa', text: '#7c2d12', border: '#ea580c' },
+            { bg: '#0f172a', text: '#facc15', border: '#facc15' }
+        ];
+
+        let battle = {
+            roomCode: null,
+            unsubRoom: null,
+            roomData: null,
+            localFishes: [],
+            useX: false,
+            lastRenderedRound: -1,
+            advancingRound: false,
+            rewardCredited: false,
+            usedQuestionKeys: new Set(),
+            claimingFishIds: new Set()
+        };
+
+        // 動態隨機產生不重複的一元一次方程式題目（支援五種題型隨機輪換，並嚴格驗算必有正整數解）
+        function generateRandomBattleQuestion() {
+            for (let attempt = 0; attempt < 30; attempt++) {
+                const ans = Math.floor(Math.random() * 11) + 2; // 正整數解 2 ~ 12
+                const pattern = Math.floor(Math.random() * 5);
+                let q = null;
+
+                if (pattern === 0) {
+                    // 單步驟加減：x + c = rc 或 x - c = rc
+                    const c = Math.floor(Math.random() * 9) + 2;
+                    if (Math.random() < 0.5) {
+                        q = { lf: 1, lc: c, rf: 0, rc: ans + c, boxCount: 0, boxInside: 0, ans };
+                    } else {
+                        const subC = Math.max(1, Math.min(ans - 1, Math.floor(Math.random() * 6) + 1));
+                        q = { lf: 1, lc: -subC, rf: 0, rc: ans - subC, boxCount: 0, boxInside: 0, ans };
+                    }
+                } else if (pattern === 1) {
+                    // 單步驟乘法：a * x = rc
+                    const a = Math.floor(Math.random() * 5) + 2;
+                    q = { lf: a, lc: 0, rf: 0, rc: a * ans, boxCount: 0, boxInside: 0, ans };
+                } else if (pattern === 2) {
+                    // 兩步驟：a * x ± c = rc
+                    const a = Math.floor(Math.random() * 4) + 2;
+                    const c = Math.floor(Math.random() * 8) + 1;
+                    if (Math.random() < 0.5) {
+                        q = { lf: a, lc: c, rf: 0, rc: a * ans + c, boxCount: 0, boxInside: 0, ans };
+                    } else {
+                        q = { lf: a, lc: -c, rf: 0, rc: a * ans - c, boxCount: 0, boxInside: 0, ans };
+                    }
+                } else if (pattern === 3) {
+                    // 雙邊含未知數：lf * x + lc = rf * x + rc
+                    const rf = Math.floor(Math.random() * 2) + 1;
+                    const diff = Math.floor(Math.random() * 3) + 1;
+                    const lf = rf + diff;
+                    const lc = Math.floor(Math.random() * 6) + 1;
+                    const rc = diff * ans + lc;
+                    q = { lf, lc, rf, rc, boxCount: 0, boxInside: 0, ans };
+                } else {
+                    // 釣魚便當盒括號：boxCount(x + boxInside) = rc
+                    const boxCount = Math.floor(Math.random() * 3) + 2;
+                    const boxInside = Math.floor(Math.random() * 5) + 1;
+                    q = { boxCount, boxInside, lf: 0, lc: 0, rf: 0, rc: boxCount * (ans + boxInside), ans };
+                }
+
+                // 嚴格驗算等式左右兩邊是否確實相等，杜絕無解或算錯題目
+                const lhs = q.boxCount > 0
+                    ? q.boxCount * (ans + q.boxInside)
+                    : (q.lf * ans + q.lc);
+                const rhs = q.rf * ans + q.rc;
+                if (lhs !== rhs || ans <= 0) continue;
+
+                const key = JSON.stringify(q);
+                if (!battle.usedQuestionKeys.has(key)) {
+                    battle.usedQuestionKeys.add(key);
+                    return q;
+                }
+            }
+            const fallbackAns = Math.floor(Math.random() * 9) + 3;
+            return { lf: 2, lc: 3, rf: 0, rc: 2 * fallbackAns + 3, boxCount: 0, boxInside: 0, ans: fallbackAns };
+        }
+
+        // 依玩家人數 N 產生隨機魚群：正確魚 = round(N/3) (最少1尾)，干擾魚 = N * 2
+        // 若進入同分驟死加賽 (isSuddenDeath = true)，則投放唯一 1 尾黃金魚王決一勝負！
+        function buildBattleRoundFishes(playerCount, q, isSuddenDeath = false) {
+            const N = Math.max(1, playerCount);
+            const correctCount = isSuddenDeath ? 1 : Math.max(1, Math.round(N / 3));
+            const decoyCount = N * 2;
+            const ans = q.ans;
+
+            // 產生常見迷思干擾答案（例如加減反算、忘記除係數等）
+            const decoyPool = new Set();
+            [ans + 1, ans - 1, ans + 2, ans + 3, ans * 2, Math.abs(ans - 2), q.rc || (ans + 4), ans + 5].forEach(v => {
+                if (v > 0 && v !== ans) decoyPool.add(v);
+            });
+            let filler = 1;
+            while (decoyPool.size < 8) {
+                if (filler !== ans) decoyPool.add(filler);
+                filler++;
+            }
+            const decoyArr = Array.from(decoyPool);
+
+            const pickRandomFishColor = () => FISH_PALETTE[Math.floor(Math.random() * FISH_PALETTE.length)];
+            const pickRandomBadge = () => BADGE_PALETTE[Math.floor(Math.random() * BADGE_PALETTE.length)];
+
+            const fishes = [];
+            for (let i = 0; i < correctCount; i++) {
+                const badge = isSuddenDeath
+                    ? { bg: '#facc15', text: '#713f12', border: '#fef08a' }
+                    : pickRandomBadge();
+                fishes.push({
+                    id: `c_${i}_${Math.random().toString(36).slice(2, 7)}`,
+                    val: ans,
+                    isCorrect: true,
+                    isGoldenKing: isSuddenDeath,
+                    caughtBy: null,
+                    caughtByName: '',
+                    color: isSuddenDeath ? '#f59e0b' : pickRandomFishColor(),
+                    badgeBg: badge.bg,
+                    badgeText: badge.text,
+                    badgeBorder: badge.border,
+                    scale: isSuddenDeath ? 1.25 : +(0.88 + Math.random() * 0.28).toFixed(2),
+                    seed: Math.random() * 100
+                });
+            }
+            for (let j = 0; j < decoyCount; j++) {
+                const badge = pickRandomBadge();
+                const randDecoyVal = decoyArr[Math.floor(Math.random() * decoyArr.length)];
+                fishes.push({
+                    id: `d_${j}_${Math.random().toString(36).slice(2, 7)}`,
+                    val: randDecoyVal,
+                    isCorrect: false,
+                    isGoldenKing: false,
+                    caughtBy: null,
+                    caughtByName: '',
+                    color: pickRandomFishColor(),
+                    badgeBg: badge.bg,
+                    badgeText: badge.text,
+                    badgeBorder: badge.border,
+                    scale: +(0.88 + Math.random() * 0.28).toFixed(2),
+                    seed: Math.random() * 100
+                });
+            }
+
+            // 完全隨機洗牌，確保每回合位置、顏色與數字徹底打散
+            for (let i = fishes.length - 1; i > 0; i--) {
+                const k = Math.floor(Math.random() * (i + 1));
+                [fishes[i], fishes[k]] = [fishes[k], fishes[i]];
+            }
+            return { fishes, correctCount, decoyCount };
+        }
+
+        // 檢查目前最高分是否出現兩人以上同分
+        function hasTopScoreTie(playersObj) {
+            const list = Object.values(playersObj || {});
+            if (list.length < 2) return false;
+            const sorted = list.slice().sort((a, b) => (b.score || 0) - (a.score || 0));
+            return (sorted[0].score || 0) === (sorted[1].score || 0);
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function cleanupBattleListener() {
+            if (typeof battle.unsubRoom === 'function') {
+                battle.unsubRoom();
+                battle.unsubRoom = null;
+            }
+            battle.roomCode = null;
+            battle.roomData = null;
+            battle.localFishes = [];
+            battle.lastRenderedRound = -1;
+            battle.advancingRound = false;
+            battle.rewardCredited = false;
+        }
+
+        function openBattleLobby() {
+            playSound('click');
+            cleanupBattleListener();
+            document.getElementById('mapScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+            document.getElementById('battleScreen').classList.remove('hidden');
+            document.getElementById('btnMapReturn').classList.remove('hidden');
+
+            document.getElementById('battleLobbyPanel').classList.remove('hidden');
+            document.getElementById('battleWaitingPanel').classList.add('hidden');
+            document.getElementById('battleArenaPanel').classList.add('hidden');
+            document.getElementById('battleResultPanel').classList.add('hidden');
+
+            document.getElementById('battleRoomCodeText').textContent = '----';
+            document.getElementById('battlePlayerCount').textContent = '1';
+            document.getElementById('battleRoundText').textContent = '1 / 10';
+            document.getElementById('battleLobbyMsg').textContent = '';
+            document.getElementById('joinRoomCodeInput').value = '';
+        }
+
+        async function createBattleRoom() {
+            if (!db || !currentUser || !currentUserId) {
+                document.getElementById('battleLobbyMsg').textContent = '⚠️ 需要雲端連線才能建立多人房間喔！';
+                return;
+            }
+            playSound('click');
+            let code = generateRoomCode();
+            let roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', code);
+            for (let attempt = 0; attempt < 5 && (await getDoc(roomRef)).exists(); attempt++) {
+                code = generateRoomCode();
+                roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', code);
+            }
+            if ((await getDoc(roomRef)).exists()) {
+                document.getElementById('battleLobbyMsg').textContent = '⚠️ 房號產生繁忙，請再試一次！';
+                return;
+            }
+
+            const initialRoom = {
+                code: code,
+                hostUid: currentUserId,
+                status: 'waiting', // waiting | playing | finished
+                round: 0,
+                totalRounds: getDifficulty().label === '極限' ? 12 : 10,
+                isSuddenDeath: false,
+                question: null,
+                fishes: [],
+                correctQuota: 1,
+                decoyQuota: 2,
+                lastEvent: `${saveData.name} 建立了搶魚房間！`,
+                players: {
+                    [currentUserId]: {
+                        uid: currentUserId,
+                        name: saveData.name,
+                        score: 0,
+                        catches: 0,
+                        lastCatchAt: 0,
+                        joinedAt: Date.now()
+                    }
+                },
+                updatedAt: Date.now()
+            };
+
+            await setDoc(roomRef, initialRoom);
+            subscribeToBattleRoom(code);
+        }
+
+        async function joinBattleRoom() {
+            if (!db || !currentUser || !currentUserId) {
+                document.getElementById('battleLobbyMsg').textContent = '⚠️ 需要雲端連線才能加入多人房間喔！';
+                return;
+            }
+            const code = (document.getElementById('joinRoomCodeInput').value || '').trim().toUpperCase();
+            if (code.length !== 4) {
+                document.getElementById('battleLobbyMsg').textContent = '請輸入 4 位數英文或數字房號！';
+                return;
+            }
+
+            playSound('reel');
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', code);
+            let found = false;
+            await runTransaction(db, async (transaction) => {
+                const snap = await transaction.get(roomRef);
+                if (!snap.exists()) return;
+                found = true;
+                const data = snap.data();
+                const players = data.players || {};
+                if (!players[currentUserId]) {
+                    players[currentUserId] = { uid: currentUserId, name: saveData.name, score: 0, catches: 0, joinedAt: Date.now() };
+                    transaction.update(roomRef, { players, lastEvent: `🎣 ${saveData.name} 加入了魚池！`, updatedAt: Date.now() });
+                }
+            });
+            if (!found) {
+                document.getElementById('battleLobbyMsg').textContent = `❌ 找不到房號「${code}」，請確認房號是否正確！`;
+                return;
+            }
+            subscribeToBattleRoom(code);
+        }
+
+        function subscribeToBattleRoom(code) {
+            cleanupBattleListener();
+            battle.roomCode = code;
+            battle.lastRenderedRound = -1;
+            battle.rewardCredited = false;
+            document.getElementById('battleRoomCodeText').textContent = code;
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', code);
+            battle.unsubRoom = onSnapshot(roomRef, (snap) => {
+                if (!snap.exists()) return;
+                const room = snap.data();
+                battle.roomData = room;
+                renderBattleState(room);
+            }, (err) => {
+                console.warn('房間同步異常', err);
+            });
+        }
+
+        function copyRoomCode() {
+            if (!battle.roomCode) return;
+            const temp = document.createElement('input');
+            temp.value = battle.roomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(temp);
+            playSound('click');
+        }
+
+        function leaveBattleRoom() {
+            playSound('click');
+            cleanupBattleListener();
+            showMapScreen();
+        }
+
+        async function hostStartBattleMatch() {
+            if (!battle.roomData || battle.roomData.hostUid !== currentUserId) return;
+            playSound('fanfare');
+            battle.usedQuestionKeys.clear();
+            const playersObj = battle.roomData.players || {};
+            const playerCount = Math.max(1, Object.keys(playersObj).length);
+
+            // 重置所有玩家本局分數
+            Object.keys(playersObj).forEach(uid => {
+                playersObj[uid].score = 0;
+                playersObj[uid].catches = 0;
+                playersObj[uid].lastCatchAt = 0;
+            });
+
+            const q = generateRandomBattleQuestion();
+            const built = buildBattleRoundFishes(playerCount, q, false);
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', battle.roomCode);
+            await setDoc(roomRef, {
+                status: 'playing',
+                round: 1,
+                totalRounds: getDifficulty().label === '極限' ? 12 : 10,
+                isSuddenDeath: false,
+                question: q,
+                fishes: built.fishes,
+                correctQuota: built.correctCount,
+                decoyQuota: built.decoyCount,
+                players: playersObj,
+                lastEvent: `🔥 第 1 / 10 回合開始！全場 ${playerCount} 人搶 ${built.correctCount} 尾正解魚！`,
+                updatedAt: Date.now()
+            }, { merge: true });
+        }
+
+        function toggleBattleXray() {
+            playSound('click');
+            battle.useX = !battle.useX;
+            document.getElementById('battleXrayText').textContent = battle.useX ? '切換 🐟 圖示' : '切換 x 符號';
+            if (battle.roomData && battle.roomData.question) {
+                document.getElementById('battleEquationDisplay').innerHTML = buildEquationHTML(battle.roomData.question, battle.useX);
+            }
+        }
+
+        function sortBattlePlayers(playersObj) {
+            return Object.values(playersObj || {}).sort((a, b) => {
+                const scoreDiff = (b.score || 0) - (a.score || 0);
+                if (scoreDiff !== 0) return scoreDiff;
+                const catchDiff = (b.catches || 0) - (a.catches || 0);
+                if (catchDiff !== 0) return catchDiff;
+                // 同分且起魚數相同時，較早搶到最後一尾魚者勝出
+                const timeA = a.lastCatchAt || Number.MAX_SAFE_INTEGER;
+                const timeB = b.lastCatchAt || Number.MAX_SAFE_INTEGER;
+                return timeA - timeB;
+            });
+        }
+
+        function renderBattleState(room) {
+            const playersObj = room.players || {};
+            const playersList = sortBattlePlayers(playersObj);
+            const playerCount = Math.max(1, playersList.length);
+            const isHost = room.hostUid === currentUserId;
+
+            document.getElementById('battlePlayerCount').textContent = playerCount;
+            document.getElementById('battleRoundText').textContent = room.isSuddenDeath
+                ? `⚡ 驟死加賽 (第 ${room.round} 回合)`
+                : `${room.round || 1} / ${room.totalRounds || 10}`;
+
+            document.getElementById('battleLobbyPanel').classList.add('hidden');
+            document.getElementById('battleWaitingPanel').classList.toggle('hidden', room.status !== 'waiting');
+            document.getElementById('battleArenaPanel').classList.toggle('hidden', room.status !== 'playing');
+            document.getElementById('battleResultPanel').classList.toggle('hidden', room.status !== 'finished');
+
+            // 1. 等候室狀態
+            if (room.status === 'waiting') {
+                const cCount = Math.max(1, Math.round(playerCount / 3));
+                const dCount = playerCount * 2;
+                document.getElementById('waitingRatioPreview').textContent =
+                    `目前 ${playerCount} 人集結：開局將生成 ${cCount} 尾正解魚 (1/3) + ${dCount} 尾干擾魚 (2倍)`;
+
+                document.getElementById('btnHostStartBattle').classList.toggle('hidden', !isHost);
+                document.getElementById('waitingGuestHint').classList.toggle('hidden', isHost);
+
+                const grid = document.getElementById('waitingPlayersGrid');
+                grid.innerHTML = playersList.map(p => `
+                    <div class="p-3 rounded-2xl border-2 ${p.uid === currentUserId ? 'bg-amber-50 border-amber-400' : 'bg-slate-50 border-slate-200'} flex items-center gap-2">
+                        <span class="text-xl">${p.uid === room.hostUid ? '👑' : '🎣'}</span>
+                        <span class="font-black text-sm text-slate-800 truncate">${escapeHtml(p.name)}</span>
+                    </div>
+                `).join('');
+                return;
+            }
+
+            // 2. 進行中搶魚戰場
+            if (room.status === 'playing' && room.question) {
+                resizeBattleCanvas();
+                document.getElementById('battleEquationDisplay').innerHTML = buildEquationHTML(room.question, battle.useX);
+                document.getElementById('arenaCorrectQuota').textContent = room.correctQuota || 1;
+                document.getElementById('arenaDecoyQuota').textContent = room.decoyQuota || 2;
+                document.getElementById('battleFeedBanner').textContent = room.lastEvent || '🐟 點擊正確答案的魚！';
+
+                // 同步本地魚群運動位置
+                syncLocalFishesWithRoom(room);
+
+                const remainingCorrect = (room.fishes || []).filter(f => f.isCorrect && !f.caughtBy).length;
+                document.getElementById('arenaRemainingCorrect').textContent = `${remainingCorrect} 尾`;
+
+                // 渲染本場即時積分排行
+                const scoreListEl = document.getElementById('battleLiveScoresList');
+                scoreListEl.innerHTML = playersList.map((p, idx) => {
+                    const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                    return `
+                        <div class="p-2.5 rounded-2xl border ${p.uid === currentUserId ? 'bg-amber-50 border-amber-400' : 'bg-slate-50 border-slate-200'} flex items-center justify-between">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="font-black text-sm w-6">${medal}</span>
+                                <span class="font-black text-xs sm:text-sm text-slate-800 truncate">${escapeHtml(p.name)}</span>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <span class="font-black text-sm text-emerald-700">${p.score || 0} 分</span>
+                                <span class="text-[10px] text-slate-400 font-bold ml-1">(${p.catches || 0}尾)</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                // 若本回合所有正解魚都被搶光，由房主自動推進下一回合
+                if (remainingCorrect === 0 && isHost && !battle.advancingRound) {
+                    battle.advancingRound = true;
+                    setTimeout(() => advanceBattleRound(room), 1100);
+                }
+                return;
+            }
+
+            // 3. 結算頒獎台
+            if (room.status === 'finished') {
+                document.getElementById('btnBattlePlayAgain').classList.toggle('hidden', !isHost);
+                const podiumEl = document.getElementById('battlePodiumList');
+                podiumEl.innerHTML = playersList.map((p, idx) => {
+                    const medal = idx === 0 ? '🥇 冠軍' : idx === 1 ? '🥈 亞軍' : idx === 2 ? '🥉 季軍' : `第 ${idx + 1} 名`;
+                    return `
+                        <div class="p-3.5 rounded-2xl border-2 ${p.uid === currentUserId ? 'bg-amber-50 border-amber-400' : 'bg-slate-50 border-slate-200'} flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <span class="font-black text-base text-amber-700">${medal}</span>
+                                <span class="font-black text-base text-slate-800">${escapeHtml(p.name)}</span>
+                            </div>
+                            <div class="font-black text-lg text-emerald-700">${p.score || 0} 分 <span class="text-xs text-slate-500">(${p.catches || 0} 尾)</span></div>
+                        </div>
+                    `;
+                }).join('');
+
+                // 將自己的本場戰績累加至全球總排行榜（僅執行一次）
+                if (!battle.rewardCredited && playersObj[currentUserId]) {
+                    battle.rewardCredited = true;
+                    const earned = Math.max(0, playersObj[currentUserId].score || 0);
+                    if (earned > 0) {
+                        saveData.totalScore = (saveData.totalScore || 0) + earned;
+                        persistSaveData();
+                        updateGlobalHeader();
+                    }
+                }
+            }
+        }
+
+        function syncLocalFishesWithRoom(room) {
+            const serverFishes = room.fishes || [];
+            if (battle.lastRenderedRound !== room.round) {
+                battle.lastRenderedRound = room.round;
+                battle.advancingRound = false;
+                const total = Math.max(1, serverFishes.length);
+                // 使用網格打散初始座標，避免正解魚與干擾魚重疊遮擋導致找不到答案
+                battle.localFishes = serverFishes.map((sf, idx) => {
+                    const cols = Math.min(5, Math.max(2, Math.ceil(Math.sqrt(total))));
+                    const rows = Math.ceil(total / cols);
+                    const col = idx % cols;
+                    const row = Math.floor(idx / cols);
+                    const cellW = 0.76 / cols;
+                    const cellH = 0.62 / rows;
+                    const jitterX = (Math.random() - 0.5) * cellW * 0.55;
+                    const jitterY = (Math.random() - 0.5) * cellH * 0.55;
+                    return {
+                        ...sf,
+                        x: Math.min(0.89, Math.max(0.11, 0.12 + (col + 0.5) * cellW + jitterX)),
+                        y: Math.min(0.85, Math.max(0.22, 0.22 + (row + 0.5) * cellH + jitterY)),
+                        vx: (Math.random() > 0.5 ? 1 : -1) * (0.0018 + Math.random() * 0.0020) * getDifficulty().battleSpeed,
+                        vy: (Math.random() > 0.5 ? 1 : -1) * (0.0004 + Math.random() * 0.0010)
+                    };
+                });
+            } else {
+                // 僅更新已被捕撈狀態
+                const mapById = new Map(serverFishes.map(f => [f.id, f]));
+                battle.localFishes.forEach(lf => {
+                    const latest = mapById.get(lf.id);
+                    if (latest) {
+                        lf.caughtBy = latest.caughtBy;
+                        lf.caughtByName = latest.caughtByName;
+                    }
+                });
+            }
+        }
+
+        async function advanceBattleRound(room) {
+            if (!battle.roomCode || !db) return;
+            const totalRounds = room.totalRounds || 10;
+            const nextRound = (room.round || 1) + 1;
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', battle.roomCode);
+            const playersObj = room.players || {};
+
+            // 檢查是否已滿 10 回合，若最高分同分則自動進入驟死加賽直到分出勝負！
+            if (nextRound > totalRounds) {
+                if (!hasTopScoreTie(playersObj)) {
+                    await setDoc(roomRef, {
+                        status: 'finished',
+                        isSuddenDeath: false,
+                        lastEvent: `🏆 ${room.round} 回合搶魚大對戰結束，冠亞季軍誕生！`,
+                        updatedAt: Date.now()
+                    }, { merge: true });
+                    return;
+                }
+
+                // 最高分同分 -> 啟動「黃金魚王驟死加賽」
+                const playerCount = Math.max(1, Object.keys(playersObj).length);
+                const q = generateRandomBattleQuestion();
+                const built = buildBattleRoundFishes(playerCount, q, true);
+                await setDoc(roomRef, {
+                    status: 'playing',
+                    round: nextRound,
+                    isSuddenDeath: true,
+                    question: q,
+                    fishes: built.fishes,
+                    correctQuota: 1,
+                    decoyQuota: built.decoyCount,
+                    lastEvent: `⚡ 最高分同分！進入驟死加賽：搶到唯一 1 尾黃金魚王者直接奪冠！`,
+                    updatedAt: Date.now()
+                }, { merge: true });
+                return;
+            }
+
+            const playerCount = Math.max(1, Object.keys(playersObj).length);
+            const q = generateRandomBattleQuestion();
+            const built = buildBattleRoundFishes(playerCount, q, false);
+
+            await setDoc(roomRef, {
+                round: nextRound,
+                isSuddenDeath: false,
+                question: q,
+                fishes: built.fishes,
+                correctQuota: built.correctCount,
+                decoyQuota: built.decoyCount,
+                lastEvent: `⚡ 第 ${nextRound} / ${totalRounds} 回合！全場 ${playerCount} 人搶 ${built.correctCount} 尾正解魚！`,
+                updatedAt: Date.now()
+            }, { merge: true });
+        }
+
+        // 點擊捕撈魚池中的魚
+        async function handleBattleCanvasTap(clientX, clientY) {
+            const room = battle.roomData;
+            if (!room || room.status !== 'playing' || !battle.roomCode) return;
+
+            const canvas = document.getElementById('battlePondCanvas');
+            const rect = canvas.getBoundingClientRect();
+            const nx = (clientX - rect.left) / rect.width;
+            const ny = (clientY - rect.top) / rect.height;
+
+            // 尋找點擊命中的未捕撈魚隻
+            let hitFish = null;
+            for (let i = battle.localFishes.length - 1; i >= 0; i--) {
+                const f = battle.localFishes[i];
+                if (f.caughtBy) continue;
+                const dx = (nx - f.x) * rect.width;
+                const dy = (ny - f.y) * rect.height;
+                if (Math.hypot(dx, dy) <= 46 * (f.scale || 1)) {
+                    hitFish = f;
+                    break;
+                }
+            }
+            if (!hitFish) return;
+
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'battle_rooms', battle.roomCode);
+            if (battle.claimingFishIds.has(hitFish.id)) return;
+            battle.claimingFishIds.add(hitFish.id);
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const snap = await transaction.get(roomRef);
+                    if (!snap.exists()) return;
+                    const latestRoom = snap.data();
+                    if (latestRoom.status !== 'playing' || latestRoom.round !== room.round) return;
+                    const fishes = latestRoom.fishes || [];
+                    const target = fishes.find(f => f.id === hitFish.id);
+                    if (!target || target.caughtBy) return;
+                    const players = latestRoom.players || {};
+                    if (!players[currentUserId]) players[currentUserId] = { uid: currentUserId, name: saveData.name, score: 0, catches: 0, lastCatchAt: 0 };
+                    if (target.isCorrect) {
+                        playSound('catch');
+                        target.caughtBy = currentUserId;
+                        target.caughtByName = saveData.name;
+                        const bonus = latestRoom.isSuddenDeath ? 200 : 150;
+                        players[currentUserId].score = (players[currentUserId].score || 0) + bonus;
+                        players[currentUserId].catches = (players[currentUserId].catches || 0) + 1;
+                        players[currentUserId].lastCatchAt = Date.now();
+                        transaction.update(roomRef, { fishes, players, lastEvent: latestRoom.isSuddenDeath ? `👑 ${saveData.name} 釣中驟死黃金魚王（${target.val}）！絕殺奪冠！` : `🎯 ${saveData.name} 搶先釣中正解魚（${target.val}）！+${bonus} 分！`, updatedAt: Date.now() });
+                    } else {
+                        playSound('error');
+                        players[currentUserId].score = Math.max(0, (players[currentUserId].score || 0) - 40);
+                        transaction.update(roomRef, { players, lastEvent: `💥 ${saveData.name} 誤釣干擾魚（${target.val}），扣 40 分！`, updatedAt: Date.now() });
+                    }
+                });
+            } finally {
+                battle.claimingFishIds.delete(hitFish.id);
+            }
+        }
+
+        function resizeBattleCanvas() {
+            const canvas = document.getElementById('battlePondCanvas');
+            if (!canvas) return;
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+                canvas.width = Math.max(300, Math.round(rect.width * dpr));
+                canvas.height = Math.max(240, Math.round(rect.height * dpr));
+            }
+        }
+
+        function drawBattlePondLoop() {
+            const arena = document.getElementById('battleArenaPanel');
+            const canvas = document.getElementById('battlePondCanvas');
+            if (arena && canvas && !arena.classList.contains('hidden')) {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const w = rect.width;
+                const h = rect.height;
+                const ctx = canvas.getContext('2d');
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.clearRect(0, 0, w, h);
+
+                // 水底光束與氣泡背景
+                ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 4; i++) {
+                    ctx.beginPath();
+                    const yBase = h * (0.2 + i * 0.22);
+                    for (let x = 0; x <= w; x += 28) {
+                        const y = yBase + Math.sin(x * 0.025 + animTime * 1.4 + i) * 5;
+                        if (x === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+                }
+
+                // 繪製每尾游動的數字魚
+                battle.localFishes.forEach(f => {
+                    if (!f.caughtBy) {
+                        f.x += f.vx;
+                        f.y += f.vy + Math.sin(animTime * 2 + f.seed) * 0.0008;
+                        if (f.x < 0.09 || f.x > 0.91) f.vx *= -1;
+                        if (f.y < 0.18 || f.y > 0.88) f.vy *= -1;
+                    }
+
+                    const px = f.x * w;
+                    const py = f.y * h;
+                    const dir = f.vx >= 0 ? 1 : -1;
+                    const fishScale = f.scale || 1;
+
+                    ctx.save();
+                    ctx.translate(px, py);
+                    ctx.scale(fishScale, fishScale);
+                    if (f.caughtBy) ctx.globalAlpha = 0.28;
+
+                    ctx.save();
+                    ctx.scale(dir, 1);
+                    // 魚尾
+                    ctx.fillStyle = f.color;
+                    ctx.strokeStyle = f.isGoldenKing ? '#fef08a' : '#0f172a';
+                    ctx.lineWidth = f.isGoldenKing ? 3 : 2.5;
+                    ctx.beginPath();
+                    ctx.moveTo(-24, 0);
+                    ctx.lineTo(-38, -14);
+                    ctx.lineTo(-38, 14);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 魚身
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, 28, 18, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // 魚眼
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(16, -5, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#0f172a';
+                    ctx.beginPath();
+                    ctx.arc(17.5, -5, 2.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+
+                    // 魚身上的隨機配色答案數字牌（支援二位數與三位數清晰顯示）
+                    const labelStr = String(f.val);
+                    const badgeW = labelStr.length >= 2 ? 36 : 30;
+                    ctx.fillStyle = f.badgeBg || '#ffffff';
+                    ctx.beginPath();
+                    ctx.roundRect(-badgeW / 2, -12, badgeW, 24, 8);
+                    ctx.fill();
+                    ctx.strokeStyle = f.badgeBorder || '#0f172a';
+                    ctx.lineWidth = 2.2;
+                    ctx.stroke();
+
+                    ctx.fillStyle = f.badgeText || '#0f172a';
+                    ctx.font = '900 15px Fredoka, Noto Sans TC, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(labelStr, 0, 0);
+
+                    if (f.caughtBy) {
+                        ctx.fillStyle = '#fef08a';
+                        ctx.font = '900 11px Noto Sans TC, sans-serif';
+                        ctx.fillText(`已被 ${f.caughtByName} 釣走`, 0, -24);
+                    }
+                    ctx.restore();
+                });
+            }
+            requestAnimationFrame(drawBattlePondLoop);
+        }
+
+        /* =====================================================================
+           十二、初始化啟動與全域函式綁定（供 HTML onclick 呼叫）
+           ===================================================================== */
+        function openWrongPractice() {
+            const modal = document.getElementById('wrongPracticeModal'); const list = document.getElementById('wrongPracticeList');
+            const wrong = saveData.wrongAnswers || [];
+            list.innerHTML = wrong.length ? wrong.slice().sort((a,b) => (b.mistakes||0)-(a.mistakes||0)).map((item, idx) => { const st=STAGES[item.stageIdx], q=st.questions[item.qIdx]; return `<button onclick="startWrongPractice(${item.stageIdx},${item.qIdx})" class="wrong-chip w-full text-left p-3 rounded-2xl border-2 border-rose-100 bg-rose-50 flex items-center justify-between gap-2"><span><span class="font-black text-rose-800">${st.badge}・${q.fish}</span><span class="block text-xs font-bold text-slate-500 mt-1">${formatQuestionPreview(q, st.useXNotation)}</span></span><span class="text-xs font-black text-rose-600">卡住 ${item.mistakes||1} 次<br>練習 →</span></button>`; }).join('') : '<div class="text-center py-8 text-sm font-bold text-slate-400">目前沒有錯題，保持這個節奏！🎉</div>';
+            document.getElementById('btnPracticeAll').classList.toggle('hidden', wrong.length === 0); modal.classList.remove('hidden');
+        }
+        function closeWrongPractice() { document.getElementById('wrongPracticeModal').classList.add('hidden'); }
+        function startWrongPractice(stageIdx, qIdx) { closeWrongPractice(); startStage(stageIdx, qIdx, true, [{ stageIdx, qIdx }]); }
+        function startWrongPracticeAll() {
+            const wrong = saveData.wrongAnswers || [];
+            const first = wrong[0];
+            if (!first) return;
+            const queue = wrong.map(item => ({ stageIdx: item.stageIdx, qIdx: item.qIdx }));
+            startStage(first.stageIdx, first.qIdx, true, queue);
+        }
+
+        Object.assign(window, {
+            showMapScreen,
+            openUserModal,
+            closeUserModal,
+            saveOnlinePlayerName,
+            openGithubModal,
+            closeGithubModal,
+            saveGithubUrl,
+            copyShareUrl,
+            openCompendium,
+            closeCompendium,
+            switchCompendiumTab,
+            toggleSound,
+            toggleFreeUnlock,
+            setDifficulty, openWrongPractice, closeWrongPractice, startWrongPractice, startWrongPracticeAll,
+            startStage,
+            openAwakeningModal,
+            closeAwakeningModal,
+            toggleXrayMode,
+            showCaptainHint,
+            peekScale,
+            selectTool,
+            completeCatch,
+            nextQuestionOrFinish,
+            retryCurrentFish,
+            closeStageClearAndMap,
+            goToNextStage,
+            openBattleLobby,
+            createBattleRoom,
+            joinBattleRoom,
+            copyRoomCode,
+            leaveBattleRoom,
+            hostStartBattleMatch,
+            toggleBattleXray
+        });
+
+        window.onload = async function () {
+            showMapScreen();
+            resizePondCanvas();
+            window.addEventListener('resize', () => {
+                resizePondCanvas();
+                resizeBattleCanvas();
+            });
+
+            // 綁定多人搶魚池畫布點擊與平板觸控事件
+            const bCanvas = document.getElementById('battlePondCanvas');
+            if (bCanvas) {
+                bCanvas.addEventListener('click', (e) => handleBattleCanvasTap(e.clientX, e.clientY));
+                bCanvas.addEventListener('touchstart', (e) => {
+                    if (e.touches && e.touches.length > 0) {
+                        e.preventDefault();
+                        handleBattleCanvasTap(e.touches[0].clientX, e.touches[0].clientY);
+                    }
+                }, { passive: false });
+            }
+
+            requestAnimationFrame(drawPondScene);
+            requestAnimationFrame(drawBattlePondLoop);
+            await initCloudSync();
+        };
+    </script>
+</body>
+</html>
